@@ -52,13 +52,12 @@ function addon:create_mouse_image()
     -- Enable dragging and movement (respects position lock; blocked in combat)
     mouse_image:SetScript("OnMouseDown", function(self)
         if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StartMoving()
+            addon:StartFrameDrag(self)
         end
     end)
     mouse_image:SetScript("OnMouseUp", function(self)
-        if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StopMovingOrSizing()
-        end
+        -- A drag that combat interrupted was ended when the fight began.
+        addon:StopFrameDrag(self)
     end)
     mouse_image:SetMovable(true)
     mouse_image:SetClampedToScreen(true)

@@ -114,13 +114,12 @@ function addon:create_keyboard_frame()
     -- Enable dragging and movement (respects position lock; blocked in combat)
     keyboard_frame:SetScript("OnMouseDown", function(self)
         if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StartMoving()
+            addon:StartFrameDrag(self)
         end
     end)
     keyboard_frame:SetScript("OnMouseUp", function(self)
-        if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StopMovingOrSizing()
-        end
+        -- A drag that combat interrupted was ended when the fight began.
+        addon:StopFrameDrag(self)
     end)
     keyboard_frame:SetMovable(true)
     keyboard_frame:SetClampedToScreen(true)

@@ -1290,6 +1290,30 @@ step("42c reopened", function()
     if not addon.open then toggle_minimap() end
 end)
 
+-- A device frame or a key (edit mode) that is being dragged when combat starts: the
+-- client refuses StopMovingOrSizing once lockdown has begun, so releasing the button
+-- during the fight used to be an ADDON_ACTION_BLOCKED, or left the frame on the pointer.
+step("43 drags in progress when combat starts", function()
+    local key
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then key = button break end
+    end
+    keyui_settings.stay_open_in_combat = true
+    addon:handle_drag_or_size(key, "LeftButton")
+    H.run_script(addon.controller_frame, "OnMouseDown", "LeftButton")
+    if not (key._moving and addon.controller_frame._moving) then
+        problem("43 drags in progress: the drags did not start")
+    end
+    H.enter_combat()
+    if key._moving or addon.controller_frame._moving then
+        problem("43 drags in progress: still dragging after combat started")
+    end
+    addon:handle_release(key, "LeftButton")
+    H.run_script(addon.controller_frame, "OnMouseUp", "LeftButton")
+    H.leave_combat()
+    keyui_settings.stay_open_in_combat = false
+end)
+
 if mode == "dump" then
     io.write(table.concat(out, "\n"), "\n")
 else
