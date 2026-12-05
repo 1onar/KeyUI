@@ -277,6 +277,15 @@ local function toggle_minimap()
     H.ldb.OnClick(nil, "LeftButton")
 end
 
+-- The device frames on screen, by name ("" when there are none).
+local function shown_devices()
+    local shown = {}
+    for _, field in ipairs({ "keyboard_frame", "mouse_image", "mouse_frame", "controller_frame" }) do
+        if addon[field] and addon[field]:IsShown() then shown[#shown + 1] = field end
+    end
+    return table.concat(shown, " ")
+end
+
 ---------------------------------------------------------------------------
 -- The session
 ---------------------------------------------------------------------------
@@ -1250,6 +1259,35 @@ step("41j plain bindings again", function()
     H.fire("SPELLS_CHANGED")
     S.modified_clicks.MOUSEOVERCAST = nil
     H.fire("UPDATE_BINDINGS")
+end)
+
+---------------------------------------------------------------------------
+-- Open and closed have to follow what is on screen.
+---------------------------------------------------------------------------
+
+-- The Options checkboxes write show_* and leave the frame where it is. Closing the other
+-- devices then used to mark KeyUI closed with that frame still up: it heard no events,
+-- and combat start did not hide it.
+step("42a a device unticked in Options, the others closed", function()
+    if not addon.open then toggle_minimap() end
+    keyui_settings.show_mouse = false
+    addon.keyboard_frame.close_button:Click()
+    addon.controller_frame.close_button:Click()
+end)
+if not addon.open then
+    problem("42a a device unticked in Options: KeyUI counts as closed with " .. shown_devices() .. " on screen")
+end
+step("42b combat closes what is left", function()
+    H.enter_combat()
+    if addon.open or shown_devices() ~= "" then
+        problem(("42b combat closes what is left: open=%s, on screen: %s"):format(
+            tostring(addon.open), shown_devices()))
+    end
+    H.leave_combat()
+    keyui_settings.show_mouse = true
+end, { oracle = false })
+step("42c reopened", function()
+    if not addon.open then toggle_minimap() end
 end)
 
 if mode == "dump" then

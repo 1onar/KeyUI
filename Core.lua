@@ -2705,8 +2705,17 @@ function addon:hide_all_frames()
     addon:set_open(false)
 end
 
+-- A device is open while its frame is shown. Its show_* setting says nothing about that:
+-- the Options checkboxes and the device selection write the setting without hiding the
+-- frame. Going by the setting marked KeyUI closed with a device still on screen -- no
+-- events, frozen keys, and combat start left it up, since only an open KeyUI is closed.
+local function device_frame_shown(frame)
+    return frame ~= nil and frame:IsShown()
+end
+
 local function on_frame_hide(self)
-    if (addon.is_keyboard_visible == false or keyui_settings.show_keyboard == false) and (addon.is_mouse_visible == false or keyui_settings.show_mouse == false) and (addon.is_controller_visible == false or keyui_settings.show_controller == false) then
+    if not device_frame_shown(addon.keyboard_frame) and not device_frame_shown(addon.mouse_image)
+        and not device_frame_shown(addon.controller_frame) then
         addon:set_open(false)
 
         -- Discard Keyboard Editor Changes when closing
