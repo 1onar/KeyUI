@@ -458,6 +458,10 @@ end)
 step("27 combat closes KeyUI", function()
     keyui_settings.stay_open_in_combat = false
     H.enter_combat()
+    if addon.open or shown_devices() ~= "" then
+        problem(("27 combat closes KeyUI: open=%s, on screen: %s"):format(
+            tostring(addon.open), shown_devices()))
+    end
     S.page = 2
     H.fire("ACTIONBAR_PAGE_CHANGED")
     S.actions[7] = spell_action(11, 135858)
