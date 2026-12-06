@@ -680,16 +680,20 @@ function CreateSettingsListSectionHeaderInitializer() return settings_object() e
 MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 -- Menu descriptions: every builder call returns another description, so a generator can
 -- build its whole tree. H.menu_entries counts the buttons it created; H.menu_actions
--- keeps each button's callback by its text, so a step can pick an entry.
+-- keeps each button's callback by its text, and each radio's setter, so a step can pick
+-- an entry.
 H.menu_actions = {}
 local function menu_description()
     return setmetatable({}, { __index = function(_, method)
-        return function(_, text, fn)
+        return function(_, text, fn, set_selected)
             if method == "CreateButton" or method == "CreateCheckbox" then
                 H.menu_entries = (H.menu_entries or 0) + 1
                 if type(text) == "string" and type(fn) == "function" then
                     H.menu_actions[text] = fn
                 end
+            elseif method == "CreateRadio" and type(text) == "string"
+                and type(set_selected) == "function" then
+                H.menu_actions[text] = set_selected
             end
             return menu_description()
         end

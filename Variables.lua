@@ -55,6 +55,8 @@ function addon:InitializeGeneralSettings()
     set_if_nil("position_locked", false)
     set_if_nil("click_through", false)
     set_if_nil("frame_buttons", "transparent")
+    set_if_nil("key_style", "keycap")
+    set_if_nil("key_opacity", 1)
     set_if_nil("performance_debug", false)
     set_if_nil("schema_version", addon.SETTINGS_SCHEMA_VERSION)
 

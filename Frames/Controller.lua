@@ -566,7 +566,7 @@ function addon:create_controller_buttons(index)
     controller_button.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
 
     -- Cooldown overlay
-    controller_button.cooldown = addon.CreateCooldownFrame(controller_button, 44)
+    controller_button.cooldown = addon.CreateCooldownFrame(controller_button)
     -- Stack / charge count
     controller_button.count_text = addon.CreateCountText(controller_button)
     -- Charge recharge cooldown (separate ring, no swipe)

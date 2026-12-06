@@ -978,6 +978,133 @@ do
     end
 end
 
+---------------------------------------------------------------------------
+-- Key style and opacity (issue #77): keycap keys with a raised edge, or flat keys whose
+-- icon fills the key; the opacity of the keys on every device.
+---------------------------------------------------------------------------
+
+-- Expected icon side per key and style. W shows the movement arrow in both styles, LEFT
+-- is a 40x40 key with a 30x30 icon as on the built-in thumbpads, Z is unbound.
+local STYLE_ICONS = {
+    keycap = { Q = 50, W = 30, SPACE = 50, LEFT = 30 },
+    flat = { Q = 58, W = 30, SPACE = 58, LEFT = 38 },
+}
+local function check_key_style(where, style)
+    local seen = 0
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then
+            seen = seen + 1
+            local key = tostring(button.raw_key)
+            if button.key_style ~= style then
+                problem(("%s: %s has key style %s, expected %s"):format(where, key, tostring(button.key_style), style))
+            end
+            if button.edge:IsShown() ~= (style == "keycap") then
+                problem(("%s: %s keycap edge %s"):format(where, key, button.edge:IsShown() and "shown" or "hidden"))
+            end
+            local bottom = button._backdrop and button._backdrop.insets.bottom
+            if bottom ~= (style == "keycap" and 4 or 0) then
+                problem(("%s: %s background inset %s at the bottom"):format(where, key, tostring(bottom)))
+            end
+            local _, _, _, _, raise = button.icon:GetPoint()
+            if raise ~= (style == "keycap" and 4 or 0) then
+                problem(("%s: %s icon raised by %s px"):format(where, key, tostring(raise)))
+            end
+            local want = STYLE_ICONS[style][key]
+            local side = math.floor(button.icon:GetWidth() + 0.5)
+            if want and side ~= want then
+                problem(("%s: %s icon %s px, expected %d"):format(where, key, tostring(side), want))
+            end
+            if key == "Z" then
+                local width, height = button.highlight:GetSize()
+                local want_side = style == "keycap" and 50 or 58
+                if not button.highlight:IsShown() or width ~= want_side or height ~= want_side then
+                    problem(("%s: unbound Z highlight %sx%s, expected %dx%d"):format(where,
+                        tostring(width), tostring(height), want_side, want_side))
+                end
+            end
+        end
+    end
+    if seen ~= 5 then
+        problem(("%s: %d keyboard keys shown, expected 5"):format(where, seen))
+    end
+end
+local function check_key_opacity(where, alpha)
+    for _, device in ipairs(DEVICES) do
+        for _, button in ipairs(addon[device[2]] or {}) do
+            if button:IsShown() and button:GetAlpha() ~= alpha then
+                problem(("%s: %s %s alpha %s, expected %s"):format(where, device[1],
+                    tostring(button.raw_key), tostring(button:GetAlpha()), tostring(alpha)))
+            end
+        end
+    end
+end
+
+step("40a key style keycap", function()
+    keyui_settings.show_empty_binds = true
+    keyui_settings.layout_edited_keyboard.Styles = {
+        { "Q", 6, -6, 60, 60 }, { "W", 68, -6, 60, 60 }, { "SPACE", 130, -6, 180, 60 },
+        { "LEFT", 6, -68, 40, 40, 30, 30 }, { "Z", 68, -68, 60, 60 } }
+    addon:select_custom_keyboard_layout("Styles", keyui_settings.layout_edited_keyboard.Styles)
+end)
+check_key_style("40a key style keycap", "keycap")
+check_key_opacity("40a key style keycap", 1)
+step("40b key style flat from the arrow menu", function()
+    H.menu_actions = {}
+    addon.keyboard_frame.menu_button:Click()
+    if not H.menu_actions.Flat then
+        problem("40b key style flat: the keyboard arrow menu has no Flat entry")
+    else
+        H.menu_actions.Flat()
+    end
+end)
+check_key_style("40b key style flat from the arrow menu", "flat")
+step("40c key style flat, keys rebuilt", function() addon:refresh_layouts() end)
+check_key_style("40c key style flat, keys rebuilt", "flat")
+step("40d key opacity", function() addon:SetKeyOpacity(0.5) end)
+check_key_opacity("40d key opacity", 0.5)
+-- A bigger layout brings in keys that were not shown when the opacity was set.
+step("40e key opacity, built-in layout", function()
+    addon:select_custom_keyboard_layout(kb, addon.default_keyboard_layouts[kb])
+end)
+check_key_opacity("40e key opacity, built-in layout", 0.5)
+-- In a fight the opacity follows at once; the style waits, as it swaps the backdrop of
+-- the secure keys, and nothing may raise ADDON_ACTION_BLOCKED.
+step("40f key style and opacity in combat", function()
+    addon:select_custom_keyboard_layout("Styles", keyui_settings.layout_edited_keyboard.Styles)
+    keyui_settings.stay_open_in_combat = true
+    H.enter_combat()
+    addon:SetKeyStyle("keycap")
+    addon:SetKeyOpacity(0.8)
+    addon:refresh_keys()
+end)
+check_key_style("40f key style and opacity in combat", "flat")
+check_key_opacity("40f key style and opacity in combat", 0.8)
+step("40g combat ends", function()
+    H.leave_combat()
+    keyui_settings.stay_open_in_combat = false
+end)
+check_key_style("40g combat ends", "keycap")
+check_key_opacity("40g combat ends", 0.8)
+-- A profile string can carry anything: unknown styles and out-of-range or NaN opacities
+-- fall back.
+step("40h imported key style and opacity checked", function()
+    local cases = {
+        { { key_style = "round", key_opacity = 5 }, "keycap", 1 },
+        { { key_style = "flat", key_opacity = 0.05 }, "flat", 0.2 },
+        { { key_opacity = 0 / 0 }, "keycap", 1 },
+    }
+    for i, case in ipairs(cases) do
+        local settings = case[1]
+        addon:NormalizeSettingTypes(settings)
+        if settings.key_style ~= case[2] or settings.key_opacity ~= case[3] then
+            problem(("40h import case %d: key style %s, opacity %s; expected %s, %s"):format(i,
+                tostring(settings.key_style), tostring(settings.key_opacity), case[2], tostring(case[3])))
+        end
+    end
+    addon:SetKeyOpacity(1)
+    keyui_settings.show_empty_binds = false
+end, { oracle = false })
+
 if mode == "dump" then
     io.write(table.concat(out, "\n"), "\n")
 else

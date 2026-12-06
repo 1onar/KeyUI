@@ -6,6 +6,51 @@ local USE_ATLAS = addon.VERSION.USE_ATLAS
 -- Icon size of a key whose layout row gives none (a 60x60 key).
 local DEFAULT_ICON_SIZE = { width = 50, height = 50 }
 
+-- Key styles (issue #77). A keycap's background stops 4 px above the bottom, where the
+-- keycap edge draws the key's raised front, and its icon sits 4 px above the centre. A
+-- flat key's background covers the whole key, it has no edge, and its icon is centred
+-- (set_key sizes it to fill the key).
+local KEY_BACKGROUND = "Interface\\AddOns\\KeyUI\\Media\\Background\\darkgrey_bg"
+local KEY_BACKDROPS = {
+    keycap = { bgFile = KEY_BACKGROUND, tile = true, tileSize = 8,
+        insets = { left = 3, right = 3, top = 0, bottom = 4 } },
+    flat = { bgFile = KEY_BACKGROUND, tile = true, tileSize = 8,
+        insets = { left = 0, right = 0, top = 0, bottom = 0 } },
+}
+local ICON_RAISE = { keycap = 4, flat = 0 }
+
+function addon:GetKeyStyle()
+    local style = keyui_settings.key_style
+    if addon.KEY_STYLES[style] then
+        return style
+    end
+    return "keycap"
+end
+
+-- Gives a keyboard key the current key style; mouse and controller keys keep their action
+-- button look. The backdrop belongs to the secure key, so during a fight the key keeps
+-- its style until FlushDeferredUiUpdates applies the new one.
+function addon:ApplyKeyStyle(button)
+    if not button.edge then
+        return
+    end
+    local style = addon:GetKeyStyle()
+    if button.key_style == style then
+        return
+    end
+    if InCombatLockdown() then
+        addon:MarkDeferredUiUpdate("key_style")
+        return
+    end
+    button:SetBackdrop(KEY_BACKDROPS[style])
+    button.edge:SetShown(style == "keycap")
+    for _, region in ipairs({ button.icon, button.highlight }) do
+        region:ClearAllPoints()
+        region:SetPoint("CENTER", button, "CENTER", 0, ICON_RAISE[style])
+    end
+    button.key_style = style
+end
+
 -- Function to save the keyboard's position and scale
 function addon:save_keyboard_position()
     if not addon.keyboard_frame then
@@ -518,14 +563,10 @@ function addon:create_keyboard_buttons(index)
     keyboard_button:SetMovable(true)
     keyboard_button:SetClampedToScreen(true)
 
-    -- Create the backdrop for the background only (no edge)
-    local backdropInfo = {
-        bgFile = "Interface\\AddOns\\KeyUI\\Media\\Background\\darkgrey_bg",
-        tile = true,
-        tileSize = 8,
-        insets = { left = 3, right = 3, top = 0, bottom = 4 }
-    }
-    keyboard_button:SetBackdrop(backdropInfo)
+    -- Create the backdrop for the background only (no edge); a keycap until
+    -- ApplyKeyStyle below gives the key the current style
+    keyboard_button:SetBackdrop(KEY_BACKDROPS.keycap)
+    keyboard_button.key_style = "keycap"
 
     -- Create a separate frame for the edge and apply only the edge (no background)
     keyboard_button.edge = CreateFrame("Frame", nil, keyboard_button, "BackdropTemplate")
@@ -581,7 +622,7 @@ function addon:create_keyboard_buttons(index)
     keyboard_button.icon:SetTexCoord(0.075, 0.925, 0.075, 0.925)
 
     -- Cooldown overlay
-    keyboard_button.cooldown = addon.CreateCooldownFrame(keyboard_button, 50)
+    keyboard_button.cooldown = addon.CreateCooldownFrame(keyboard_button)
     -- Stack / charge count
     keyboard_button.count_text = addon.CreateCountText(keyboard_button)
     -- Charge recharge cooldown (separate ring, no swipe)
@@ -609,6 +650,8 @@ function addon:create_keyboard_buttons(index)
     keyboard_button.keypress_highlight:SetBackdropBorderColor(1, 1, 1, 1)
     keyboard_button.keypress_highlight:SetFrameLevel(keyboard_button:GetFrameLevel() + 5)
     keyboard_button.keypress_highlight:Hide()
+
+    addon:ApplyKeyStyle(keyboard_button)
 
     -- Edit mode: hover a key and press a key, turn the wheel or press a gamepad button
     -- to rename it.

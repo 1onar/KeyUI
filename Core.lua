@@ -1527,6 +1527,8 @@ function addon:ResetAddonSettings()
         Settings.SetValue("KEYUI_SHOW_MOUSE", keyui_settings.show_mouse)
         Settings.SetValue("KEYUI_SHOW_CONTROLLER", keyui_settings.show_controller)
         Settings.SetValue("KEYUI_FRAME_BUTTONS", keyui_settings.frame_buttons)
+        Settings.SetValue("KEYUI_KEY_STYLE", keyui_settings.key_style)
+        Settings.SetValue("KEYUI_KEY_OPACITY", math.floor(keyui_settings.key_opacity * 100 + 0.5))
         Settings.SetValue("KEYUI_FONT_FACE", keyui_settings.font_face)
         Settings.SetValue("KEYUI_FONT_SIZE", keyui_settings.font_base_size)
     end
@@ -1844,9 +1846,15 @@ function addon:FlushDeferredUiUpdates()
 
     local should_refresh_layouts = deferred.refresh_layouts == true
     local should_apply_click_through = deferred.apply_click_through == true
+    local should_apply_key_style = deferred.key_style == true
 
     deferred.refresh_layouts = false
     deferred.apply_click_through = false
+    deferred.key_style = false
+
+    if should_apply_key_style then
+        self:ApplyKeyStyleToAll()
+    end
 
     if should_refresh_layouts then
         self:refresh_layouts()
@@ -2500,8 +2508,56 @@ function addon:SetFrameButtonsMode(mode)
     end
 end
 
+-- The key styles in menu order: value, label, description (issue #77).
+addon.KEY_STYLE_OPTIONS = {
+    { "keycap", "Keycap", "Keys drawn as keycaps, with a raised edge below the icon" },
+    { "flat", "Flat", "Flat keys; the icon fills the key" },
+}
+
+-- Sets the look of the keyboard keys (see addon.KEY_STYLES).
+function addon:SetKeyStyle(style)
+    if not addon.KEY_STYLES[style] then return end
+    keyui_settings.key_style = style
+    addon:ApplyKeyStyleToAll()
+end
+
+-- Restyles the keyboard keys built so far and redraws them, as the icon size follows the
+-- style. The style swaps the backdrop of the secure keys, so during a fight this waits
+-- for FlushDeferredUiUpdates.
+function addon:ApplyKeyStyleToAll()
+    if is_in_combat_lockdown() then
+        addon:MarkDeferredUiUpdate("key_style")
+        return
+    end
+    for _, button in ipairs(addon.keys_keyboard or {}) do
+        addon:ApplyKeyStyle(button)
+    end
+    if addon.open then
+        addon:refresh_keys()
+    end
+end
+
+-- Sets the opacity of the keys on all three devices (0.2 to 1). SetAlpha is not a
+-- protected call, so this applies at once, also in combat.
+function addon:SetKeyOpacity(value)
+    value = tonumber(value)
+    if not value or value ~= value then return end
+    keyui_settings.key_opacity = math.min(1, math.max(0.2, value))
+    addon:ApplyKeyOpacity()
+end
+
+function addon:ApplyKeyOpacity()
+    local alpha = keyui_settings.key_opacity or 1
+    for _, keys in ipairs({ addon.keys_keyboard, addon.keys_mouse, addon.keys_controller }) do
+        for _, button in ipairs(keys or {}) do
+            button:SetAlpha(alpha)
+        end
+    end
+end
+
 -- Builds the entries of a device frame's arrow-up menu: Background (plus Fill Gaps on the
--- keyboard), ESC, Combat, Lock, Ghost and the Buttons submenu.
+-- keyboard), ESC, Combat, Lock, Ghost, the Key Style submenu (keyboard only) and the
+-- Buttons submenu.
 -- bg_setting: the keyui_settings key of this frame's background toggle.
 -- bg_description: the Background tooltip line.
 function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
@@ -2564,6 +2620,18 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
             addon:ApplyClickThrough()
             addon:UpdateAllToggleVisuals()
         end), "Ghost", "Make visualization frames click-through (requires Lock)")
+
+    if bg_setting == "show_keyboard_background" then
+        local styles = rootDescription:CreateButton("Key Style")
+        add_tooltip(styles, "Key Style", "How the keyboard keys are drawn")
+        for _, option in ipairs(addon.KEY_STYLE_OPTIONS) do
+            local value, label, description = option[1], option[2], option[3]
+            add_tooltip(styles:CreateRadio(label,
+                function() return addon:GetKeyStyle() == value end,
+                function() addon:SetKeyStyle(value) end,
+                value), label, description)
+        end
+    end
 
     local buttons = rootDescription:CreateButton("Buttons")
     add_tooltip(buttons, "Buttons", "How the buttons on top of the KeyUI windows show")
@@ -2926,10 +2994,30 @@ local function binding_info(binding)
     return info
 end
 
+-- The icon size of a key. A flat keyboard key's icon fills the key, 1 px inside its edges
+-- and square on wide keys; any other key uses the icon size of its layout.
+local function key_icon_size(button)
+    if button.key_style == "flat" then
+        local side = math.min(button:GetWidth(), button:GetHeight()) - 2
+        return side, side
+    end
+    local size = button.original_icon_size
+    if size then
+        return size.width, size.height
+    end
+    return 50, 50
+end
+
+-- The size of a key's red (unbound) or yellow (held modifier) highlight.
+local function key_highlight_size(button)
+    local inset = button.key_style == "flat" and 2 or 10
+    return button:GetWidth() - inset, button:GetHeight() - inset
+end
+
 -- Highlights a modifier button when the corresponding key is held down
 local function highlight_modifier_button(button)
     button.highlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\yellow_bg")
-    button.highlight:SetSize(button:GetWidth() - 10, button:GetHeight() - 10)
+    button.highlight:SetSize(key_highlight_size(button))
     button.highlight:Show()
 end
 
@@ -2939,12 +3027,12 @@ function addon:set_key(button)
     -- Reset button state
     addon:reset_button_state(button)
 
-    -- Reset the buttons original icon size
-    if button.original_icon_size then
-        button.icon:SetSize(button.original_icon_size.width, button.original_icon_size.height)
-    else
-        button.icon:SetSize(50, 50) -- Fallback
-    end
+    -- Style and opacity (issue #77). The style comes first: it decides the icon size.
+    addon:ApplyKeyStyle(button)
+    button:SetAlpha(keyui_settings.key_opacity or 1)
+
+    -- Reset the icon to the size of the key's style and layout
+    button.icon:SetSize(key_icon_size(button))
 
     -- Get the binding string
     local binding = addon:get_binding(button.raw_key)
@@ -3148,12 +3236,12 @@ end
 -- Clears the cooldown overlay on a single button.
 -- Creates and configures a cooldown overlay frame for a button icon.
 -- CooldownFrameTemplate is required to initialize the C++ swipe renderer.
-function addon.CreateCooldownFrame(button, size)
+-- The swipe covers the icon, whatever size the key's style and layout give it.
+function addon.CreateCooldownFrame(button)
     local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
     cd:ClearAllPoints() -- override template's setAllPoints="true"
     cd:SetFrameLevel(button:GetFrameLevel() + 1)
-    cd:SetSize(size, size)
-    cd:SetPoint("CENTER", button.icon, "CENTER", 0, 0)
+    cd:SetAllPoints(button.icon)
     cd:SetDrawBling(false)
     cd:SetDrawEdge(true)
     cd:SetDrawSwipe(true)
@@ -5019,7 +5107,7 @@ function addon:update_empty_binds(button)
     -- Check if the key is not on the excluded list
     if not addon.no_highlight[button.raw_key] then  -- Skip keys that are in the excluded list
         button.highlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\red_bg")  -- Apply a red background to indicate empty keys
-        button.highlight:SetSize(button:GetWidth() - 10, button:GetHeight() - 10)  -- Adjust the highlight size to fit the key dimensions with a margin
+        button.highlight:SetSize(key_highlight_size(button))  -- Fit the key, with a margin
         button.highlight:Show()  -- Display the highlight for the key
     end
 end

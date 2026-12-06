@@ -302,6 +302,9 @@ and every `SetBinding`/`SaveBindings` from the right-click menu (`#nocombat`), g
 `addon:IsBlockedByCombat()` first: it refuses during lockdown and prints one chat line per
 fight. The settings reset and the profile import refuse as well; both close and rebuild
 KeyUI. Keyboard and mouse frames check `InCombatLockdown()` before `StartMoving` directly.
+Key Style (issue #77) swaps the backdrop of the secure keyboard keys, so a change during a
+fight is stored at once but drawn by `FlushDeferredUiUpdates` when it ends; Key Opacity uses
+`SetAlpha`, which is not protected, and applies at once.
 
 **Keys never take key input while locked.** A key that takes keyboard input swallows it
 (it does not propagate), so no binding fires. Since 4.4.0-beta1 every key gets its
@@ -369,8 +372,10 @@ custom layout that shares a built-in name as after `/reload`, saves over custom 
 (the one being edited, another one confirmed and cancelled), reopens a layout saved with
 an arrow's shrunken icon size, turns Fill Gaps on (with a key
 deleted and the keys rebuilt), steps through the three Frame Buttons modes (with the
-pointer on the keyboard, in its arrow menu and away) and uses `/keyui controls` and
-`/keyui options`, also in combat. It does not model rendering, real API return values beyond what the
+pointer on the keyboard, in its arrow menu and away), uses `/keyui controls` and
+`/keyui options`, also in combat, and switches Key Style and Key Opacity (from the arrow
+menu, on a bigger layout and in combat, where the style waits for the fight to end). It
+does not model rendering, real API return values beyond what the
 session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
 steps, not that the client agrees -- testers' `/keyui report` stays the final word.
@@ -631,7 +636,7 @@ Notes from that pass:
 - [ ] W bound to Move Forward (arrow icon): save a custom keyboard layout, rename W to CTRL-F2 in Edit Layout and bind an ability to it: the ability's icon fills the key like its neighbours (issue #83)
 - [ ] A custom keyboard layout saved with an older KeyUI whose keys show a small icon with a wide margin: after the update those keys show full-size icons; the Tartarus thumbpad keys keep their smaller icons
 
-#### Fill Gaps and Frame Buttons (issue #77)
+#### Fill Gaps, Frame Buttons, Key Style and Key Opacity (issue #77)
 - [ ] Tartarus V2, arrow menu: Background off, Fill Gaps on. Walking around, no game world shows between neighbouring keys; the area outside the keys stays see-through
 - [ ] Fill Gaps on: Edit Layout, drag a key and Shift+click another away: the plate moves with the dragged key and leaves with the deleted one; Cancel brings both back
 - [ ] Fill Gaps on, Background on again: the frame looks exactly as before (no dark rim)
@@ -640,6 +645,12 @@ Notes from that pass:
 - [ ] Frame Buttons "Hidden": no buttons at all, a chat line names `/keyui options` and `/keyui controls`; both work, `/keyui controls` again closes the Controls window; Options → Frame Buttons brings them back
 - [ ] All three modes on Retail and on Classic Era (Atlas tabs and KeyUI's own tabs); switching modes in combat raises nothing
 - [ ] Full Reset puts Frame Buttons back to "Transparent" and Fill Gaps off; importing a profile applies the Frame Buttons mode it carries
+- [ ] Key Style "Keycap" (default): the keyboard looks as in the last release
+- [ ] Key Style "Flat" (keyboard arrow menu → Key Style, or Options → Keys): no rounded keycap edge and no strip below the icon; ability icons fill their key (square and centred on Space, Shift, Enter); the red unbound-key marking and the yellow held-modifier marking fill the key; W/A/S/D keep their small arrows; cooldown swipes, charges and the proc glow cover the icon exactly
+- [ ] "Flat" on the Tartarus V2: the thumbpad keys show their icons filling the small keys too
+- [ ] Switching Key Style in combat ("Stay open in combat") raises nothing; the keys change when the fight ends
+- [ ] Options → Key Opacity at 50%: keys on the keyboard, mouse and controller windows are see-through, the frame buttons, menus and tooltips are not; it also changes in combat; switching to a bigger layout keeps the opacity on every key
+- [ ] Full Reset puts Key Style back to "Keycap" and Key Opacity to 100%; a profile with a style or opacity KeyUI does not know imports as "Keycap" and 100%
 
 ### In-Game Test Commands
 

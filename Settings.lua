@@ -91,6 +91,46 @@ local function InitializeSettingsPanel()
     Settings.CreateDropdown(category, frameButtonsSetting, GetFrameButtonsOptions,
         "Options, Controls, Close and the arrow menu on top of the KeyUI windows: Transparent (faded while the pointer is away), Mouseover only (hidden until the pointer is over the window) or Hidden (use /keyui, /keyui options and /keyui controls)")
 
+    -- Keys Header + Settings (issue #77)
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Keys"))
+
+    local function GetKeyStyleOptions()
+        local container = Settings.CreateControlTextContainer()
+        for _, option in ipairs(addon.KEY_STYLE_OPTIONS) do
+            container:Add(option[1], option[2])
+        end
+        return container:GetData()
+    end
+
+    local keyStyleSetting = Settings.RegisterProxySetting(
+        category,
+        "KEYUI_KEY_STYLE",
+        Settings.VarType.String,
+        "Key Style",
+        "keycap",
+        function() return addon:GetKeyStyle() end,
+        function(value) addon:SetKeyStyle(value) end
+    )
+    Settings.CreateDropdown(category, keyStyleSetting, GetKeyStyleOptions,
+        "How the keyboard keys are drawn: Keycap (a raised edge below the icon) or Flat (the icon fills the key)")
+
+    -- Stored as 0.2 to 1, shown in percent
+    local keyOpacitySetting = Settings.RegisterProxySetting(
+        category,
+        "KEYUI_KEY_OPACITY",
+        Settings.VarType.Number,
+        "Key Opacity",
+        100,
+        function() return math.floor((keyui_settings.key_opacity or 1) * 100 + 0.5) end,
+        function(value) addon:SetKeyOpacity(value / 100) end
+    )
+
+    local keyOpacityOptions = Settings.CreateSliderOptions(20, 100, 5)
+    keyOpacityOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
+        function(value) return ("%d%%"):format(value) end)
+    Settings.CreateSlider(category, keyOpacitySetting, keyOpacityOptions,
+        "Opacity of the keys on the keyboard, mouse and controller windows")
+
     -- Font Header + Settings
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Font"))
 

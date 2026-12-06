@@ -329,7 +329,7 @@ function addon:create_mouse_buttons(index)
     mouse_button.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
 
     -- Cooldown overlay
-    mouse_button.cooldown = addon.CreateCooldownFrame(mouse_button, 44)
+    mouse_button.cooldown = addon.CreateCooldownFrame(mouse_button)
     -- Stack / charge count
     mouse_button.count_text = addon.CreateCountText(mouse_button)
     -- Charge recharge cooldown (separate ring, no swipe)

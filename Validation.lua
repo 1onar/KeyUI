@@ -43,6 +43,13 @@ addon.FRAME_BUTTON_MODES = {
     hidden = true,
 }
 
+-- Look of the keyboard keys: drawn as keycaps (raised edge, icon above the centre) or flat
+-- (no edge, the icon fills the key). Issue #77.
+addon.KEY_STYLES = {
+    keycap = true,
+    flat = true,
+}
+
 local function normalize_bool(settings, key, default)
     if settings[key] == nil then
         settings[key] = default
@@ -119,6 +126,7 @@ function addon:NormalizeSettingTypes(settings)
     normalize_bool(settings, "performance_debug", false)
 
     normalize_number(settings, "font_base_size", 16, 10, 24)
+    normalize_number(settings, "key_opacity", 1, 0.2, 1)
 
     if type(settings.font_face) ~= "string" or settings.font_face == "" then
         settings.font_face = "Expressway"
@@ -126,6 +134,10 @@ function addon:NormalizeSettingTypes(settings)
 
     if not addon.FRAME_BUTTON_MODES[settings.frame_buttons] then
         settings.frame_buttons = "transparent"
+    end
+
+    if not addon.KEY_STYLES[settings.key_style] then
+        settings.key_style = "keycap"
     end
 
     normalize_table(settings, "keyboard_position")
