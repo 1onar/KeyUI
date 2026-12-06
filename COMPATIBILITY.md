@@ -350,11 +350,12 @@ five client flavors in `pr-check.yml`.
 - `tools/harness/check.sh` -- check the working tree (exit 1 on any problem)
 - `tools/harness/check.sh diff [ref]` -- what each step shows in `ref` (default: latest
   release tag) versus the working tree, for reviewing behaviour changes before a release.
-  Both sides run the working tree's `run.lua`. When a change adds session steps, the old code
-  fails them, and a step that errors halfway (e.g. inside `H.enter_combat()`) leaves its
-  state behind, so later steps differ although their code did not change. To check that the
-  existing steps are untouched, run the base ref's own `run.lua` against both trees and diff
-  the two `dump` outputs instead
+  Both sides run the harness of `ref`, so the session is the same and only the addon code
+  differs; steps the working tree adds are left out (`check` covers them). The old code
+  would fail a new step, and a step that errors halfway (e.g. inside `H.enter_combat()`)
+  leaves its state behind for the steps after it. `KEYUI_DIFF_HARNESS=head` runs both trees
+  through the working tree's harness instead, for a change that needs a stand-in only the
+  new harness has; a `ref` without `tools/harness` falls back to it too
 
 The stand-in models visibility (`IsShown` vs `IsVisible`, `OnShow`/`OnHide` through
 ancestors), protected frames in combat (including `StartMoving`, `SetBinding` and

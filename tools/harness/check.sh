@@ -8,6 +8,13 @@
 #                                           latest release tag) and the working tree, step
 #                                           by step, on Forever
 #
+# diff runs both trees through the harness of <ref>, so the session is the same on both
+# sides and only the addon code differs. Steps the working tree adds are left out: the old
+# code would fail them, and a step that errors halfway leaves its state behind for the
+# steps after it. check covers the new steps. KEYUI_DIFF_HARNESS=head runs both trees
+# through the working tree's harness instead (the old behaviour), for a change that needs
+# a stand-in only the new harness has.
+#
 # check exits 1 when any flavor reports a Lua error, an ADDON_ACTION_BLOCKED or an
 # oracle mismatch. It needs lua5.1 (or luajit).
 #
@@ -39,8 +46,16 @@ case "${1:-check}" in
         trap 'rm -rf "$work"' EXIT
         mkdir -p "$work/base"
         git -C "$ROOT" archive "$ref" | tar -x -C "$work/base"
-        KEYUI_FLAVOR=${KEYUI_FLAVOR:-forever} "$LUA" "$HARNESS/run.lua" "$work/base" dump > "$work/base.txt" 2>"$work/base.err" || true
-        KEYUI_FLAVOR=${KEYUI_FLAVOR:-forever} "$LUA" "$HARNESS/run.lua" "$ROOT" dump > "$work/head.txt" 2>"$work/head.err" || true
+        runner="$work/base/tools/harness/run.lua"
+        harness_name="$ref"
+        if [[ "${KEYUI_DIFF_HARNESS:-ref}" == "head" || ! -f "$runner" ]]; then
+            runner="$HARNESS/run.lua"
+            harness_name="working tree"
+        fi
+        flavor=${KEYUI_FLAVOR:-forever}
+        KEYUI_FLAVOR=$flavor "$LUA" "$runner" "$work/base" dump > "$work/base.txt" 2>"$work/base.err" || true
+        KEYUI_FLAVOR=$flavor "$LUA" "$runner" "$ROOT" dump > "$work/head.txt" 2>"$work/head.err" || true
+        echo "harness: $harness_name, flavor: $flavor"
         echo "base $ref: $(tail -n1 "$work/base.err")"
         echo "head:     $(tail -n1 "$work/head.err")"
         diff -u --label "$ref" --label "working tree" "$work/base.txt" "$work/head.txt" || true
