@@ -202,7 +202,15 @@ local function inspect(step, opts)
 
             -- Whatever is on screen has to be right, whether or not KeyUI thinks it is open.
             if opts.oracle ~= false and button:IsVisible() and raw ~= "" and not MODIFIER_KEYS[raw] then
-                local want_binding = S.bindings[mods .. raw] or ""
+                -- What the client reports with overrides checked, as KeyUI asks.
+                -- KeyUI shows a key it routes for Mouseover Cast as the spell binding
+                -- the route stands for (in a fight that can still be the old spell).
+                local override = S.overrides[mods .. raw]
+                local routed = override and override:match("^CLICK KeyUISpellCast:(.+)$")
+                if routed then
+                    override = "Spell " .. routed
+                end
+                local want_binding = override or S.bindings[mods .. raw] or ""
                 local where = ("%s %s %s"):format(step, tag, mods .. raw)
                 if binding ~= want_binding then
                     problem(("%s: binding %q, expected %q"):format(where, binding, want_binding))
@@ -1104,6 +1112,145 @@ step("40h imported key style and opacity checked", function()
     addon:SetKeyOpacity(1)
     keyui_settings.show_empty_binds = false
 end, { oracle = false })
+
+---------------------------------------------------------------------------
+-- Mouseover Cast for keys bound straight to a spell (issue #76): while the option is on,
+-- such a key is overridden to KeyUI's button, which casts on the unit under the pointer.
+---------------------------------------------------------------------------
+
+-- The macro text a press of `key` runs through its override, or nil.
+local function pressed_macro(key)
+    local frame_name, button = (S.overrides[key] or ""):match("^CLICK ([^:]+):(.+)$")
+    local frame = frame_name and _G[frame_name]
+    if not frame or SecureButton_GetModifiedAttribute(frame, "type", button) ~= "macro" then
+        return nil
+    end
+    return SecureButton_GetModifiedAttribute(frame, "macrotext", button)
+end
+-- want: key -> macro text, or false for a key that keeps its plain binding.
+local function check_mouseover(where, want)
+    local keys = {}
+    for key in pairs(want) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local text = want[key] or nil
+        local got = pressed_macro(key)
+        if got ~= text then
+            problem(("%s: %s runs %s, expected %s"):format(where, key, tostring(got), tostring(text)))
+        end
+        if not text and S.overrides[key] then
+            problem(("%s: %s overridden to %s"):format(where, key, S.overrides[key]))
+        end
+    end
+end
+local function check_report(where, fragment)
+    local report = addon:BuildDiagnosticReport()
+    if not report:find(fragment, 1, true) then
+        problem(("%s: /keyui report lacks %q"):format(where, fragment))
+    end
+end
+
+step("41a mouseover cast on", function()
+    S.spells.Fireball.rank = "Rank 2"
+    S.spells.Fireball.harmful = true
+    S.spells["Fireball(Rank 1)"] = { name = "Fireball", rank = "Rank 1", id = 143, texture = 135812,
+        harmful = true }
+    S.spells.Frostbolt.harmful = true
+    S.spells["Flash Heal"] = { id = 2061, texture = 135907, helpful = true }
+    S.bindings.F6 = "Spell Fireball(Rank 1)"
+    S.bindings.F7 = "Spell Flash Heal"
+    S.bindings.F8 = "Spell Blink"
+    S.cvars.enableMouseoverCast = true
+    H.fire("SPELLS_CHANGED")
+    H.fire("CVAR_UPDATE", "enableMouseoverCast", "1")
+end)
+check_mouseover("41a mouseover cast on", {
+    F6 = "/cast [@mouseover,harm][] Fireball(Rank 1)",
+    F7 = "/cast [@mouseover,help][] Flash Heal",
+    F8 = false,   -- Blink is neither helpful nor harmful
+})
+check_report("41a mouseover cast on", "mouseover=on routed=")
+-- SecureActionButton_OnClick acts on the edge ActionButtonUseKeyDown asks for; a button
+-- registered for one edge only would ignore the key with the other setting.
+do
+    local button = _G.KeyUISpellCast
+    local clicks = button and table.concat(button._clicks or {}, ",") or "nothing (no button)"
+    if clicks ~= "AnyDown,AnyUp" then
+        problem(("41a mouseover cast on: KeyUISpellCast registered for %s, expected AnyDown,AnyUp")
+            :format(clicks))
+    end
+end
+-- Its own overrides fire UPDATE_BINDINGS; the pass that follows writes nothing.
+step("41b bindings unchanged", function()
+    H.override_writes = 0
+    H.fire("UPDATE_BINDINGS")
+end)
+if H.override_writes ~= 0 then
+    problem(("41b bindings unchanged: %d override writes, expected none"):format(H.override_writes))
+end
+step("41c mouseover modifier", function()
+    S.modified_clicks.MOUSEOVERCAST = "SHIFT"
+    H.fire("UPDATE_BINDINGS")
+end)
+check_mouseover("41c mouseover modifier", {
+    F6 = "/cast [mod:shift,@mouseover,harm][] Fireball(Rank 1)",
+    F7 = "/cast [mod:shift,@mouseover,help][] Flash Heal",
+})
+-- In a fight nothing protected is written; the overrides set keep working, and the
+-- binding changed meanwhile is picked up when the fight ends.
+step("41d binding changed in combat", function()
+    keyui_settings.stay_open_in_combat = true
+    H.enter_combat()
+    S.bindings.F6 = "Spell Frostbolt"
+    H.fire("UPDATE_BINDINGS")
+end)
+check_mouseover("41d binding changed in combat", {
+    F6 = "/cast [mod:shift,@mouseover,harm][] Fireball(Rank 1)",
+})
+check_report("41d binding changed in combat", " pending")
+step("41e combat ends", function()
+    H.leave_combat()
+    keyui_settings.stay_open_in_combat = false
+end)
+check_mouseover("41e combat ends", {
+    F6 = "/cast [mod:shift,@mouseover,harm][] Frostbolt",
+    F7 = "/cast [mod:shift,@mouseover,help][] Flash Heal",
+})
+-- A spell learned while KeyUI is closed: Core keeps its spellbook cache then, so the
+-- pass has to reload it to find the key already bound to the new spell.
+step("41f spell learned while closed", function()
+    if addon.open then toggle_minimap() end
+    S.bindings.F9 = "Spell Arcane Missiles"
+    H.fire("UPDATE_BINDINGS")
+end, { oracle = false })
+check_mouseover("41f spell learned while closed", { F9 = false })
+step("41g spell learned", function()
+    S.spells["Arcane Missiles"] = { id = 5143, texture = 136096, harmful = true }
+    H.fire("SPELLS_CHANGED")
+end, { oracle = false })
+if addon.open then
+    problem("41g spell learned: KeyUI is open, the step needs it closed")
+end
+check_mouseover("41g spell learned", {
+    F9 = "/cast [mod:shift,@mouseover,harm][] Arcane Missiles",
+})
+step("41h reopen", function() if not addon.open then SlashCmdList["KeyUI"]("") end end)
+step("41i mouseover cast off", function()
+    S.cvars.enableMouseoverCast = false
+    H.fire("CVAR_UPDATE", "enableMouseoverCast", "0")
+end)
+if next(S.overrides) then
+    problem(("41i mouseover cast off: override left on %s"):format((next(S.overrides))))
+end
+check_report("41i mouseover cast off", "mouseover=off routed=0")
+step("41j plain bindings again", function()
+    S.bindings.F6, S.bindings.F7, S.bindings.F8, S.bindings.F9 = nil, nil, nil, nil
+    S.spells["Fireball(Rank 1)"], S.spells["Flash Heal"], S.spells.Fireball.rank = nil, nil, nil
+    S.spells["Arcane Missiles"] = nil
+    H.fire("SPELLS_CHANGED")
+    S.modified_clicks.MOUSEOVERCAST = nil
+    H.fire("UPDATE_BINDINGS")
+end)
 
 if mode == "dump" then
     io.write(table.concat(out, "\n"), "\n")

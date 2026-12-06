@@ -47,6 +47,9 @@ H.state = {
                         -- keyed "Name(Rank 1)" with name = "Name", as its binding names it
     macros = {},        -- name -> icon
     addons = {},        -- loaded addon names
+    overrides = {},     -- full key -> action of an override binding (SetOverrideBinding*)
+    cvars = {},         -- CVar name -> boolean, for C_CVar.GetCVarBool
+    modified_clicks = {}, -- GetModifiedClick action -> "SHIFT", ...; "NONE" when unset
 }
 
 local function record_error(err)
@@ -724,9 +727,41 @@ IsLeftControlKeyDown, IsRightControlKeyDown = IsControlKeyDown, function() retur
 IsLeftShiftKeyDown, IsRightShiftKeyDown = IsShiftKeyDown, function() return false end
 function IsKeyDown() return false end
 function IsModifiedClick() return false end
+function GetModifiedClick(action) return H.state.modified_clicks[action] or "NONE" end
+C_CVar = {
+    GetCVarBool = function(name) return H.state.cvars[name] == true end,
+}
 
+-- An override binding wins over the saved binding when the caller asks for it.
 function GetBindingAction(key, check_override)
+    if check_override and H.state.overrides[key] then
+        return H.state.overrides[key]
+    end
     return H.state.bindings[key] or ""
+end
+-- Every key whose saved binding is `command`, in a fixed order.
+function GetBindingKey(command)
+    local keys = {}
+    for key, action in pairs(H.state.bindings) do
+        if action == command then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    return unpack(keys)
+end
+-- Override bindings are protected: refused, and reported, in lockdown. Each change fires
+-- UPDATE_BINDINGS, as on the client.
+H.override_writes = 0
+function SetOverrideBinding(_, _, key, command)
+    if H.state.lockdown then
+        H.blocked[#H.blocked + 1] = "SetOverrideBinding()"
+        return
+    end
+    H.override_writes = H.override_writes + 1
+    H.state.overrides[key] = command
+    H.fire("UPDATE_BINDINGS")
+end
+function SetOverrideBindingClick(owner, priority, key, name, button)
+    SetOverrideBinding(owner, priority, key, "CLICK " .. name .. ":" .. (button or "LeftButton"))
 end
 function GetNumBindings()
     return 0
@@ -838,6 +873,15 @@ C_Spell = {
         local _, s = spell_by(identifier)
         H.last_pickup = { id = s and s.id or identifier }
     end,
+    -- Spells are neither unless the session marks them (helpful = true / harmful = true).
+    IsSpellHelpful = function(identifier)
+        local _, s = spell_by(identifier)
+        return s ~= nil and s.helpful == true
+    end,
+    IsSpellHarmful = function(identifier)
+        local _, s = spell_by(identifier)
+        return s ~= nil and s.harmful == true
+    end,
 }
 if MODERN then
     C_Spell.GetSpellCooldownDuration = function() return nil end
@@ -934,14 +978,20 @@ C_AddOns = {
 }
 
 -- SecureTemplates.lua: the attribute a click with the held modifiers and this mouse
--- button finds, ATTRIBUTE_NOOP read as nil.
+-- button finds, ATTRIBUTE_NOOP read as nil. Any other button name (a click binding's
+-- "CLICK Frame:<name>") gets the suffix "-<name>" (SecureButton_GetButtonSuffix).
 local MOUSE_SUFFIX = { LeftButton = "1", RightButton = "2", MiddleButton = "3" }
+local function button_suffix(button)
+    if not button or button == "" then return "" end
+    return MOUSE_SUFFIX[button] or button:match("^Button(%d+)$") or ("-" .. button)
+end
+H.button_suffix = button_suffix
 function SecureButton_GetModifierPrefix()
     local mods = H.state.mods
     return (mods.alt and "alt-" or "") .. (mods.ctrl and "ctrl-" or "") .. (mods.shift and "shift-" or "")
 end
 function SecureButton_GetModifiedAttribute(frame, name, button)
-    local value = frame:GetAttribute(SecureButton_GetModifierPrefix(), name, MOUSE_SUFFIX[button] or "")
+    local value = frame:GetAttribute(SecureButton_GetModifierPrefix(), name, button_suffix(button))
     if value == ATTRIBUTE_NOOP then return nil end
     return value
 end

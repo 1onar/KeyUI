@@ -3575,8 +3575,15 @@ function addon:handle_action_drag(button)
 end
 
 -- Binding action for a full key such as "ALT-CTRL-1", overrides included, "" if unbound.
+-- A spell key routed through KeyUI's Mouseover Cast button (MouseoverCast.lua) reads as
+-- the "Spell <name>" binding it stands for, so label, tooltip and report stay the same.
 local function lookup_binding(key)
-    return GetBindingAction(key, true) or ""
+    local action = GetBindingAction(key, true) or ""
+    local spell = action:match("^CLICK KeyUISpellCast:(.+)$")
+    if spell then
+        return "Spell " .. spell
+    end
+    return action
 end
 
 -- Retrieves the binding action
@@ -6517,6 +6524,18 @@ local function report_key_input()
     return ("capture=%d keypress=%s"):format(capture, keypress)
 end
 
+-- "mouseover" is the client's Mouseover Cast option; "routed" counts the keys bound to a
+-- spell that KeyUI sends through its button so they follow it (MouseoverCast.lua).
+local function report_mouseover_cast()
+    local routed = 0
+    for _ in pairs(addon.GetMouseoverCastOverrides and addon:GetMouseoverCastOverrides() or {}) do
+        routed = routed + 1
+    end
+    local enabled = C_CVar.GetCVarBool("enableMouseoverCast") and "on" or "off"
+    return ("mouseover=%s routed=%d%s"):format(enabled, routed,
+        addon.mouseover_cast_pending and " pending" or "")
+end
+
 local function report_device(tag, keys, visible, current_layouts)
     local layout_name = type(current_layouts) == "table" and next(current_layouts) or nil
     local entries, unbound = {}, 0
@@ -6564,6 +6583,7 @@ function addon:BuildDiagnosticReport()
             tostring(addon.current_actionbar_page), tostring(addon.bonusbar_offset),
             tostring(keyui_settings.listen_to_modifier), tostring(addon:UsesPerLayerSecureAttributes())),
         report_key_input(),
+        report_mouseover_cast(),
         "addons=" .. (#integrations > 0 and table.concat(integrations, ",") or "-"),
         report_device("kb", addon.keys_keyboard, addon.is_keyboard_visible == true,
             keyui_settings.layout_current_keyboard),

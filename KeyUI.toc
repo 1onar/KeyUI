@@ -29,5 +29,6 @@ Frames\Mouse.lua
 Frames\Controller.lua
 Frames\Controls.lua
 Core.lua
+MouseoverCast.lua
 Settings.lua
 Frames\Tutorial.lua

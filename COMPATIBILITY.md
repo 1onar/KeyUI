@@ -306,6 +306,33 @@ Key Style (issue #77) swaps the backdrop of the secure keyboard keys, so a chang
 fight is stored at once but drawn by `FlushDeferredUiUpdates` when it ends; Key Opacity uses
 `SetAlpha`, which is not protected, and applies at once.
 
+**Mouseover Cast on spell keys (issue #76).** Blizzard's "Mouseover Cast" option only works
+on its action buttons: they set `checkmouseovercast`, and `SecureButton_GetModifiedUnit`
+(`Blizzard_FrameXML/SecureTemplates.lua`, all five clients) then takes the unit under the
+pointer if `enableMouseoverCast` is on, the `MOUSEOVERCAST` modifier (if any) is held and the
+spell is helpful or harmful as fits. A key bound straight to `Spell <name>` (what KeyUI's
+spell menu writes for a key without an action button) is cast by the client and always takes
+the normal target. `MouseoverCast.lua` makes such keys behave as on a bar:
+
+- A hidden `SecureActionButtonTemplate`, `KeyUISpellCast`, registered for down and up clicks
+  (`ActionButtonUseKeyDown` picks the edge). Each spell string is a button name: a CLICK
+  binding's button gets the attribute suffix `-<button>`, so `*type-<spell> = "macro"` and
+  `*macrotext-<spell> = /cast [mod:shift,@mouseover,harm][] Fireball(Rank 1)` (`help`/`harm`
+  from `C_Spell.IsSpellHelpful`/`IsSpellHarmful`, `mod:` only with a modifier set).
+- While the option is on, every key bound to a spellbook spell (bare name or `Name(Rank n)`,
+  found with `GetBindingKey`) gets a session-only `SetOverrideBindingClick` to that button.
+  The saved binding stays `Spell <name>`: without KeyUI, or with the option off, the key
+  casts as before. Spells that are neither helpful nor harmful keep their plain binding.
+- Passes run on login, `UPDATE_BINDINGS`, `SPELLS_CHANGED` (the spellbook is reloaded even
+  while KeyUI is closed), and `CVAR_UPDATE` for the option. Each pass changes only what
+  differs from the overrides already set, so the `UPDATE_BINDINGS` its own writes cause ends
+  quietly. Overrides and attributes are protected: in a fight a pass waits for
+  `PLAYER_REGEN_ENABLED`, and the overrides already set keep working meanwhile.
+- `lookup_binding` (Core.lua) reads `CLICK KeyUISpellCast:<spell>` as `Spell <spell>`, so the
+  key's icon, label, tooltip and report stay those of the spell. A binding changed in a fight
+  shows the old spell until the fight ends, which is what the key casts until then.
+- `/keyui report` shows `mouseover=<on|off> routed=<keys>` (` pending` while a pass waits).
+
 **Keys never take key input while locked.** A key that takes keyboard input swallows it
 (it does not propagate), so no binding fires. Since 4.4.0-beta1 every key gets its
 `OnKeyDown`/`OnMouseWheel`/`OnGamePadButtonDown` handler at creation; beta4 on Forever
@@ -362,7 +389,8 @@ five client flavors in `pr-check.yml`.
 
 The stand-in models visibility (`IsShown` vs `IsVisible`, `OnShow`/`OnHide` through
 ancestors), protected frames in combat (including `StartMoving`, `SetBinding` and
-`SaveBindings`), the `GetAttribute(prefix, name, suffix)` lookup, secure click resolution,
+`SaveBindings`), override bindings (also protected), the `GetAttribute(prefix, name, suffix)`
+lookup with the `-<button>` suffix of named CLICK buttons, secure click resolution,
 pooled popups (inherited letter limit, formatted text) and the Gamepad atlases missing on
 Anniversary and Classic Era. The session also uses the Controls window during combat,
 pins Shift with its checkbox and opens Edit Layout, exports a profile, deletes a layout
@@ -374,7 +402,9 @@ an arrow's shrunken icon size, turns Fill Gaps on (with a key
 deleted and the keys rebuilt), steps through the three Frame Buttons modes (with the
 pointer on the keyboard, in its arrow menu and away), uses `/keyui controls` and
 `/keyui options`, also in combat, and switches Key Style and Key Opacity (from the arrow
-menu, on a bigger layout and in combat, where the style waits for the fight to end). It
+menu, on a bigger layout and in combat, where the style waits for the fight to end), and
+turns Mouseover Cast on and off for keys bound straight to a spell (with a modifier key, a
+binding changed in combat, a spell learned while KeyUI is closed). It
 does not model rendering, real API return values beyond what the
 session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
@@ -651,6 +681,17 @@ Notes from that pass:
 - [ ] Switching Key Style in combat ("Stay open in combat") raises nothing; the keys change when the fight ends
 - [ ] Options → Key Opacity at 50%: keys on the keyboard, mouse and controller windows are see-through, the frame buttons, menus and tooltips are not; it also changes in combat; switching to a bigger layout keeps the opacity on every key
 - [ ] Full Reset puts Key Style back to "Keycap" and Key Opacity to 100%; a profile with a style or opacity KeyUI does not know imports as "Keycap" and 100%
+#### Mouseover Cast on spell keys (issue #76)
+Set a key to a spell through KeyUI's right-click menu on a key that has no action button (e.g. Shift-3 → a lower rank of Healing Wave). Options → Combat → "Mouseover Cast" on:
+- [ ] Pointer over a party member or their frame, press the key: the heal lands on them, not on your target; with nothing under the pointer it goes to your target as before
+- [ ] A harmful spell on such a key (e.g. Frost Shock): the pointer over an enemy hits that enemy; over a friendly unit it hits your target
+- [ ] A Mouseover Cast modifier set (e.g. Shift, for a key bound to a plain key such as 3): only with the modifier held does the pointer pick the unit
+- [ ] `/console ActionButtonUseKeyDown 0`, then `1` again: the key casts each time, once per press
+- [ ] The key still shows the spell's icon, name and cooldown on the keyboard; `/keyui report` shows `mouseover=on routed=<number of such keys>`
+- [ ] Mouseover Cast off: the key casts on your target again, `/keyui report` shows `mouseover=off routed=0`; the key binding window still lists the spell on that key
+- [ ] Bind another spell to the key during a fight: the new spell casts with mouseover from the end of the fight on; no error, no "blocked" message
+- [ ] Learn a new rank or a new spell bound before: it follows Mouseover Cast without a `/reload`
+- [ ] With KeyUI disabled, the key still casts the spell on the target
 
 ### In-Game Test Commands
 

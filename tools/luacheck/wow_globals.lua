@@ -9,6 +9,7 @@ return {
         "C_ActionBar", -- all
         "C_AddOns", -- all
         "C_AssistedCombat", -- all
+        "C_CVar", -- all
         "C_Secrets", -- all
         "C_Spell", -- all
         "C_SpellBook", -- all
@@ -29,10 +30,12 @@ return {
         "GetActionInfo", -- all
         "GetBinding", -- all
         "GetBindingAction", -- all
+        "GetBindingKey", -- all
         "GetBuildInfo", -- all
         "GetCurrentBindingSet", -- all
         "GetCursorInfo", -- all
         "GetMacroInfo", -- all
+        "GetModifiedClick", -- all
         "GetNumBindings", -- all
         "GetNumSpellTabs", -- mists, anniversary, classic_era
         "GetPetActionCooldown", -- all
@@ -76,6 +79,8 @@ return {
         "SecureButton_GetModifiedAttribute", -- all
         "SecureButton_GetModifierPrefix", -- all
         "SetBinding", -- all
+        "SetOverrideBinding", -- all
+        "SetOverrideBindingClick", -- all
         "Settings", -- all
         "SettingsPanel", -- all
         "StaticPopup1", -- all

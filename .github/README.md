@@ -41,6 +41,7 @@ KeyUI is a powerful tool that allows you to visualize and customize your keyboar
 
 ### **5. Context Menu for Easy Binding**  
 - Right-click on keys to open a dropdown menu for direct spell and action bindings.
+- Spells bound this way follow Blizzard's **Mouseover Cast** option, like spells on an action bar.
 
   <img src="https://i.imgur.com/A9QVLyw.jpeg" alt="Context Menu" style="width: 70%; object-fit: cover;" />
 
