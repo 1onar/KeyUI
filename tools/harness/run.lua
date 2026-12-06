@@ -58,7 +58,7 @@ keyui_settings = {
     show_mouse = true,
     show_controller = true,
     tutorial_completed = true,
-    stay_open_in_combat = false,
+    stay_open_in_combat = false,   -- the setting before the combat modes; migrated on load
     layout_current_keyboard = { [kb] = addon.default_keyboard_layouts[kb] },
     key_bind_settings_keyboard = { currentboard = kb },
     layout_current_mouse = { [mouse] = addon.default_mouse_layouts[mouse] },
@@ -301,6 +301,13 @@ if H.search_tagged_buttons and #H.search_tagged_buttons > 0 then
         .. table.concat(H.search_tagged_buttons, ", "))
 end
 
+-- The saved variables above still carry stay_open_in_combat, as every install does
+-- before its first login with combat modes.
+if keyui_settings.combat_mode ~= "close" or keyui_settings.stay_open_in_combat ~= nil then
+    problem(("01 login: stay_open_in_combat=false became combat_mode %s (old key: %s)"):format(
+        tostring(keyui_settings.combat_mode), tostring(keyui_settings.stay_open_in_combat)))
+end
+
 step("02 open", function() SlashCmdList["KeyUI"]("") end)
 check_no_capture("02 open")
 
@@ -408,7 +415,7 @@ step("19 reopen", function()
 end)
 
 step("20 combat, stay open", function()
-    keyui_settings.stay_open_in_combat = true
+    keyui_settings.combat_mode = "stay"
     H.enter_combat()
 end)
 check_no_capture("20 combat, stay open")
@@ -456,7 +463,7 @@ step("26 page 1", function()
 end)
 
 step("27 combat closes KeyUI", function()
-    keyui_settings.stay_open_in_combat = false
+    keyui_settings.combat_mode = "close"
     H.enter_combat()
     if addon.open or shown_devices() ~= "" then
         problem(("27 combat closes KeyUI: open=%s, on screen: %s"):format(
@@ -742,7 +749,7 @@ if addon.controls_frame:IsShown() then
 end
 step("31o /keyui options", function() SlashCmdList["KeyUI"]("options") end, { oracle = false })
 step("31p frame buttons and /keyui controls in combat", function()
-    keyui_settings.stay_open_in_combat = true
+    keyui_settings.combat_mode = "stay"
     H.enter_combat()
     addon:SetFrameButtonsMode("mouseover")
     SlashCmdList["KeyUI"]("controls")
@@ -750,7 +757,7 @@ step("31p frame buttons and /keyui controls in combat", function()
     SlashCmdList["KeyUI"]("options")
     addon:SetFrameButtonsMode("transparent")
     H.leave_combat()
-    keyui_settings.stay_open_in_combat = false
+    keyui_settings.combat_mode = "close"
 end, { oracle = false })
 check_frame_buttons("31p frame buttons and /keyui controls in combat", true)
 
@@ -951,6 +958,7 @@ step("39b save over another layout, replace", function()
         problem("39b save over another layout: replaced before the confirmation")
     else
         H.last_popup_info.OnAccept(StaticPopup1, StaticPopup1.data)
+        StaticPopup1:Hide()
     end
     abandon_edit()
 end)
@@ -963,6 +971,7 @@ step("39c save over another layout, cancel", function()
     save_layout_as("keyboard", "Third")
     if H.last_popup == "KEYUI_LAYOUT_OVERWRITE" and H.last_popup_info.OnCancel then
         H.last_popup_info.OnCancel(StaticPopup1, StaticPopup1.data)
+        StaticPopup1:Hide()
         if not (addon.name_input_dialog and addon.name_input_dialog:IsShown()) then
             problem("39c cancel: the name dialog did not come back")
         end
@@ -1092,7 +1101,7 @@ check_key_opacity("40e key opacity, built-in layout", 0.5)
 -- the secure keys, and nothing may raise ADDON_ACTION_BLOCKED.
 step("40f key style and opacity in combat", function()
     addon:select_custom_keyboard_layout("Styles", keyui_settings.layout_edited_keyboard.Styles)
-    keyui_settings.stay_open_in_combat = true
+    keyui_settings.combat_mode = "stay"
     H.enter_combat()
     addon:SetKeyStyle("keycap")
     addon:SetKeyOpacity(0.8)
@@ -1102,7 +1111,7 @@ check_key_style("40f key style and opacity in combat", "flat")
 check_key_opacity("40f key style and opacity in combat", 0.8)
 step("40g combat ends", function()
     H.leave_combat()
-    keyui_settings.stay_open_in_combat = false
+    keyui_settings.combat_mode = "close"
 end)
 check_key_style("40g combat ends", "keycap")
 check_key_opacity("40g combat ends", 0.8)
@@ -1212,7 +1221,7 @@ check_mouseover("41c mouseover modifier", {
 -- In a fight nothing protected is written; the overrides set keep working, and the
 -- binding changed meanwhile is picked up when the fight ends.
 step("41d binding changed in combat", function()
-    keyui_settings.stay_open_in_combat = true
+    keyui_settings.combat_mode = "stay"
     H.enter_combat()
     S.bindings.F6 = "Spell Frostbolt"
     H.fire("UPDATE_BINDINGS")
@@ -1223,7 +1232,7 @@ check_mouseover("41d binding changed in combat", {
 check_report("41d binding changed in combat", " pending")
 step("41e combat ends", function()
     H.leave_combat()
-    keyui_settings.stay_open_in_combat = false
+    keyui_settings.combat_mode = "close"
 end)
 check_mouseover("41e combat ends", {
     F6 = "/cast [mod:shift,@mouseover,harm][] Frostbolt",
@@ -1302,7 +1311,7 @@ step("43 drags in progress when combat starts", function()
     for _, button in ipairs(addon.keys_keyboard) do
         if button:IsShown() then key = button break end
     end
-    keyui_settings.stay_open_in_combat = true
+    keyui_settings.combat_mode = "stay"
     addon:handle_drag_or_size(key, "LeftButton")
     H.run_script(addon.controller_frame, "OnMouseDown", "LeftButton")
     if not (key._moving and addon.controller_frame._moving) then
@@ -1315,8 +1324,665 @@ step("43 drags in progress when combat starts", function()
     addon:handle_release(key, "LeftButton")
     H.run_script(addon.controller_frame, "OnMouseUp", "LeftButton")
     H.leave_combat()
-    keyui_settings.stay_open_in_combat = false
+    keyui_settings.combat_mode = "close"
 end)
+
+---------------------------------------------------------------------------
+-- Combat modes (issue #82): close, hide and reopen, stay open (addon:Suspend / addon:Resume)
+---------------------------------------------------------------------------
+
+local function printed_since(mark, text)
+    for i = mark + 1, #H.printed do
+        if H.printed[i]:find(text, 1, true) then return true end
+    end
+    return false
+end
+
+-- Suspended: off the screen and idle like a closed KeyUI, but due back.
+local function check_suspended(where)
+    if addon.open or shown_devices() ~= "" or not addon.suspension then
+        problem(("%s: not suspended (open=%s, suspension=%s, on screen: %s)"):format(where,
+            tostring(addon.open), tostring(addon.suspension ~= nil), shown_devices()))
+    end
+end
+
+local function check_back(where, want_devices)
+    if not addon.open or addon.suspension or shown_devices() ~= want_devices then
+        problem(("%s: not back (open=%s, suspension=%s, on screen: %s, expected: %s)"):format(where,
+            tostring(addon.open), tostring(addon.suspension ~= nil), shown_devices(), want_devices))
+    end
+end
+
+local ALL_DEVICES = "keyboard_frame mouse_image mouse_frame controller_frame"
+
+-- Hidden for a fight that is over, with the return still waiting for its delay.
+local function suspend_until_delay()
+    H.enter_combat()
+    H.state.lockdown = false
+    H.state.combat = false
+    H.fire("PLAYER_REGEN_ENABLED")   -- the return is scheduled, not run: no H.flush yet
+end
+
+step("44 the old Stay-open setting becomes a combat mode", function()
+    for _, case in ipairs({ { true, "stay" }, { false, "close" } }) do
+        keyui_settings.combat_mode = nil
+        keyui_settings.stay_open_in_combat = case[1]
+        addon:InitializeSettings()
+        if keyui_settings.combat_mode ~= case[2] or keyui_settings.stay_open_in_combat ~= nil then
+            problem(("44 migration: stay_open_in_combat=%s gave combat_mode %s (old key: %s)"):format(
+                tostring(case[1]), tostring(keyui_settings.combat_mode),
+                tostring(keyui_settings.stay_open_in_combat)))
+        end
+    end
+    keyui_settings.combat_mode = "nonsense"
+    addon:InitializeSettings()
+    if keyui_settings.combat_mode ~= "close" then
+        problem("44 migration: an unknown combat_mode was kept: " .. tostring(keyui_settings.combat_mode))
+    end
+    -- A profile exported before the combat modes. The import normalises its settings
+    -- before the migration sees them; the old key still has to win.
+    local snapshot = addon:BuildProfileSnapshot()
+    snapshot.settings.combat_mode = nil
+    snapshot.settings.stay_open_in_combat = true
+    local ok, err = addon:ImportProfileString(addon:SerializeProfile(snapshot))
+    if not ok or keyui_settings.combat_mode ~= "stay" or keyui_settings.stay_open_in_combat ~= nil then
+        problem(("44 migration: old profile imported as combat_mode %s (%s)"):format(
+            tostring(keyui_settings.combat_mode), tostring(err)))
+    end
+    addon:SetCombatMode("nonsense")
+    if keyui_settings.combat_mode ~= "stay" then
+        problem("44 migration: SetCombatMode took an unknown mode")
+    end
+    -- The Combat submenu of the arrow menu sets the mode.
+    wipe(H.menu_actions)
+    addon.keyboard_frame.menu_button:Click()
+    if H.menu_actions["Hide, then reopen"] then H.menu_actions["Hide, then reopen"]() end
+    if keyui_settings.combat_mode ~= "hide" then
+        problem("44 migration: the Combat submenu did not set the mode: " .. tostring(keyui_settings.combat_mode))
+    end
+end)
+
+-- Hide, then reopen: gone for the fight, back by itself with what changed meanwhile.
+do
+    local mark
+    step("45 hide mode, combat starts", function()
+        if not addon.open then toggle_minimap() end
+        mark = #H.printed
+        H.enter_combat()
+        check_suspended("45 hide mode, combat starts")
+        S.page = 2
+        H.fire("ACTIONBAR_PAGE_CHANGED")
+        S.bindings["8"] = "ACTIONBUTTON8"
+        H.fire("UPDATE_BINDINGS")
+    end, { oracle = false })
+    if printed_since(mark, "Changes discarded") or printed_since(mark, "Close will apply") then
+        problem("45 hide mode: handled as a close")
+    end
+end
+step("45b hide mode, combat ends", function()
+    H.leave_combat()
+end)
+check_back("45b hide mode, combat ends", ALL_DEVICES)
+check_no_capture("45b hide mode, combat ends")
+step("45c page 1 again", function()
+    S.page = 1
+    H.fire("ACTIONBAR_PAGE_CHANGED")
+    S.bindings["8"] = nil
+    H.fire("UPDATE_BINDINGS")
+end)
+
+-- What comes back is what was up: a device closed with its Close button stays closed,
+-- the Controls window, its tab and a pinned modifier layer return.
+step("46 hide mode with the mouse closed and Controls open", function()
+    addon.mouse_image.close_button:Click()
+    addon:ToggleControlsFrame(addon.controller_frame, "controller")
+    if not addon.controls_frame:IsShown() then
+        addon:ToggleControlsFrame(addon.controller_frame, "controller")
+    end
+    addon.controls_frame.shift_cb:SetChecked(true)
+    addon.controls_frame.shift_cb:Click()
+    local mark = #H.printed
+    H.enter_combat()
+    check_suspended("46 hide mode with the mouse closed")
+    if addon.controls_frame:IsShown() then
+        problem("46 hide mode: the Controls window stayed up in combat")
+    end
+    H.leave_combat()
+    if printed_since(mark, "KeyUI:") then
+        problem("46 hide mode: hiding and coming back printed to chat")
+    end
+end, { layer = "SHIFT-" })
+check_back("46 hide mode with the mouse closed", "keyboard_frame controller_frame")
+if not (addon.controls_frame:IsShown() and addon.active_control_tab == "controller"
+    and addon.controls_frame.shift_cb:GetChecked()) then
+    problem(("46 hide mode: Controls not back as it was (shown=%s tab=%s shift=%s)"):format(
+        tostring(addon.controls_frame:IsShown()), tostring(addon.active_control_tab),
+        tostring(addon.controls_frame.shift_cb:GetChecked())))
+end
+step("46b everything open again, layer released", function()
+    addon.controls_frame.shift_cb:SetChecked(false)
+    addon.controls_frame.shift_cb:Click()
+    addon.controls_frame:Hide()
+    toggle_minimap()
+    toggle_minimap()
+end)
+check_back("46b everything open again", ALL_DEVICES)
+
+-- The minimap button during the fight: nothing can be shown or closed then, so it
+-- decides whether KeyUI comes back. /keyui asks for it back.
+step("47 minimap button while hidden for combat", function()
+    local mark = #H.printed
+    H.enter_combat()
+    toggle_minimap()
+    if not (addon.suspension and addon.suspension.held) or not printed_since(mark, "Will stay closed after combat") then
+        problem("47 minimap button while hidden: the return was not called off")
+    end
+    H.leave_combat()
+    if addon.open or addon.suspension or shown_devices() ~= "" then
+        problem(("47 minimap button while hidden: open=%s suspension=%s on screen: %s"):format(
+            tostring(addon.open), tostring(addon.suspension ~= nil), shown_devices()))
+    end
+    toggle_minimap()
+end)
+check_back("47 minimap button while hidden", ALL_DEVICES)
+step("47b called off, then asked back with /keyui", function()
+    local mark = #H.printed
+    H.enter_combat()
+    toggle_minimap()
+    SlashCmdList["KeyUI"]("")
+    if addon.suspension.held or not printed_since(mark, "Will reopen after combat") then
+        problem("47b asked back: still held")
+    end
+    H.leave_combat()
+end)
+check_back("47b called off, then asked back", ALL_DEVICES)
+
+-- Combat mode switched to Close during the fight: no return either.
+step("47c mode set to Close while hidden", function()
+    H.enter_combat()
+    addon:SetCombatMode("close")
+    H.leave_combat()
+    if addon.open or addon.suspension then
+        problem("47c mode set to Close while hidden: came back, or still suspended")
+    end
+    addon:SetCombatMode("hide")
+    toggle_minimap()
+end)
+check_back("47c mode set to Close while hidden", ALL_DEVICES)
+
+-- A second pull before the delay is over: the return is off until that fight ends.
+step("48 second pull within the delay", function()
+    suspend_until_delay()
+    H.enter_combat()                 -- runs the timer of the first fight
+    check_suspended("48 second pull within the delay")
+    H.leave_combat()
+end)
+check_back("48 second pull within the delay", ALL_DEVICES)
+
+-- A layout edit that combat interrupts is kept, and KeyUI asks before going on with it.
+local function first_shown_key()
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then return button end
+    end
+end
+local function shown_key_count()
+    local shown = 0
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then shown = shown + 1 end
+    end
+    return shown
+end
+local function start_keyboard_edit()
+    local controls = addon:get_controls_frame()
+    controls:Show()
+    addon.active_control_tab = "keyboard"
+    addon.controls_frame.edit_layout_button:Click()
+    local key = first_shown_key()
+    H.run_script(key, "OnEnter")
+    key:Hide()                        -- Shift+click removes a key
+    addon.keys_keyboard_edited = true
+    return key
+end
+
+do
+    local keys_before, removed
+    step("49 combat during a layout edit", function()
+        keys_before = shown_key_count()
+        removed = start_keyboard_edit()
+        local mark = #H.printed
+        H.enter_combat()
+        check_suspended("49 combat during a layout edit")
+        if printed_since(mark, "Changes discarded") then
+            problem("49 combat during a layout edit: the edit was discarded")
+        end
+        H.leave_combat()
+    end, { oracle = false })
+    check_back("49 combat during a layout edit", ALL_DEVICES)
+    check_no_capture("49 combat during a layout edit")
+    if not addon:IsEditResumePending() then
+        problem("49 combat during a layout edit: no question about the edit")
+    end
+    if addon.keyboard_locked ~= false or addon.keys_keyboard_edited ~= true or removed:IsShown()
+        or shown_key_count() ~= keys_before - 1 then
+        problem(("49 combat during a layout edit: edit not kept (locked=%s edited=%s keys=%d of %d)"):format(
+            tostring(addon.keyboard_locked), tostring(addon.keys_keyboard_edited), shown_key_count(), keys_before))
+    end
+    if addon.controls_frame:IsShown() or (addon.edit_layout_dialog and addon.edit_layout_dialog:IsShown()) then
+        problem("49 combat during a layout edit: a dialog is up before the question is answered")
+    end
+    -- Until the answer the keys take no key input and cannot be dragged.
+    step("49b hover and drag before the answer", function()
+        local key = first_shown_key()
+        H.run_script(key, "OnEnter")
+        addon:handle_drag_or_size(key, "LeftButton")
+        if key:IsKeyboardEnabled() or key._moving then
+            problem("49b before the answer: a key takes key input or moves")
+        end
+        addon:handle_release(key, "LeftButton")
+    end, { oracle = false })
+
+    -- Another fight before the answer: asked again afterwards.
+    step("49c combat again before the answer", function()
+        H.enter_combat()
+        if addon:IsEditResumePending() then
+            problem("49c combat again: the question stayed up in combat")
+        end
+        H.leave_combat()
+    end, { oracle = false })
+    if not addon:IsEditResumePending() or shown_key_count() ~= keys_before - 1 then
+        problem("49c combat again before the answer: edit or question lost")
+    end
+
+    step("49d Resume Editing", function()
+        addon.edit_resume_prompt.resume_button:Click()
+    end, { oracle = false })
+    if addon:IsEditResumePending() or not addon.edit_layout_dialog:IsShown()
+        or addon.keyboard_locked ~= false or shown_key_count() ~= keys_before - 1 then
+        problem("49d Resume Editing: not back in the edit")
+    end
+
+    -- Save was clicked and a name typed when the next fight starts.
+    step("49e combat with the name dialog open", function()
+        addon.edit_layout_dialog.save_button:Click()
+        addon.name_input_dialog.input_box:SetText("Half Typed")
+        H.enter_combat()
+        if addon.name_input_dialog:IsShown() then
+            problem("49e combat with the name dialog open: it stayed up in combat")
+        end
+        H.leave_combat()
+        if not addon:IsEditResumePending() then
+            problem("49e combat with the name dialog open: no question")
+        else
+            addon.edit_resume_prompt.resume_button:Click()
+        end
+    end, { oracle = false })
+    if not addon.name_input_dialog:IsShown() or addon.name_input_dialog.input_box:GetText() ~= "Half Typed" then
+        problem(("49e name dialog: shown=%s text=%q"):format(tostring(addon.name_input_dialog:IsShown()),
+            tostring(addon.name_input_dialog.input_box:GetText())))
+    end
+
+    step("49f Discard", function()
+        H.enter_combat()
+        H.leave_combat()
+        local mark = #H.printed
+        addon.edit_resume_prompt.discard_button:Click()
+        if not printed_since(mark, "Changes discarded") then
+            problem("49f Discard: nothing discarded")
+        end
+        addon.controls_frame:Hide()
+    end)
+    if addon:IsEditResumePending() or addon.keyboard_locked ~= true or addon.keys_keyboard_edited ~= false
+        or shown_key_count() ~= keys_before then
+        problem(("49f Discard: locked=%s edited=%s keys=%d of %d"):format(tostring(addon.keyboard_locked),
+            tostring(addon.keys_keyboard_edited), shown_key_count(), keys_before))
+    end
+    check_no_capture("49f Discard")
+
+    -- Called off with the minimap button during the fight: the edit is not thrown
+    -- away with it. The next time KeyUI is opened it is back, with the question.
+    step("49g edit, return called off, opened later", function()
+        start_keyboard_edit()
+        H.enter_combat()
+        toggle_minimap()
+        H.leave_combat()
+        if addon.open or not addon.suspension then
+            problem("49g called off with an edit: came back, or the edit was dropped")
+        end
+        toggle_minimap()
+    end, { oracle = false })
+    check_back("49g edit, return called off, opened later", ALL_DEVICES)
+    if not addon:IsEditResumePending() or shown_key_count() ~= keys_before - 1 then
+        problem("49g opened later: edit or question lost")
+    end
+    -- Closing KeyUI with the question unanswered (ESC, the minimap button) is no answer:
+    -- the edit is kept, and the question is back when KeyUI is opened again.
+    step("49h closed with the question up, opened again", function()
+        local mark = #H.printed
+        toggle_minimap()
+        if addon.open or shown_devices() ~= "" or addon:IsEditResumePending() then
+            problem("49h closed with the question up: not closed")
+        end
+        if printed_since(mark, "Changes discarded") or addon.keyboard_locked ~= false then
+            problem("49h closed with the question up: the edit was discarded")
+        end
+        toggle_minimap()
+    end, { oracle = false })
+    check_back("49h closed with the question up, opened again", ALL_DEVICES)
+    if not addon:IsEditResumePending() or shown_key_count() ~= keys_before - 1 then
+        problem("49h opened again: edit or question lost")
+    end
+    -- An imported profile replaces the layouts the edit was made on.
+    step("49i profile imported with the question up", function()
+        local ok, err = addon:ImportProfileString(addon:SerializeProfile(addon:BuildProfileSnapshot()))
+        if not ok then problem("49i profile import: " .. tostring(err)) end
+    end)
+    check_back("49i profile imported with the question up", ALL_DEVICES)
+    if addon:IsEditResumePending() or addon.keyboard_locked ~= true or addon.keys_keyboard_edited ~= false
+        or shown_key_count() ~= keys_before then
+        problem(("49i profile imported: question or edit left (locked=%s edited=%s keys=%d of %d)"):format(
+            tostring(addon.keyboard_locked), tostring(addon.keys_keyboard_edited), shown_key_count(), keys_before))
+    end
+end
+
+-- Opened by hand before the delay is over: back at once.
+step("50 opened by hand while suspended", function()
+    suspend_until_delay()
+    check_suspended("50 opened by hand while suspended")
+    SlashCmdList["KeyUI"]("")
+end)
+check_back("50 opened by hand while suspended", ALL_DEVICES)
+
+-- PLAYER_REGEN_DISABLED handled with lockdown already on: nothing can be hidden, and
+-- nothing may be tried. KeyUI closes the way it always did then, after the fight.
+step("51 hide mode, lockdown before the event", function()
+    H.state.combat = true
+    H.state.lockdown = true
+    H.fire("PLAYER_REGEN_DISABLED")
+    H.flush()
+    if addon.suspension then
+        problem("51 lockdown before the event: suspended without hiding")
+    end
+    H.leave_combat()
+    if addon.open or shown_devices() ~= "" then
+        problem("51 lockdown before the event: still up after the fight: " .. shown_devices())
+    end
+    keyui_settings.combat_mode = "close"
+    toggle_minimap()
+end, { oracle = false })
+check_back("51 hide mode, lockdown before the event", ALL_DEVICES)
+
+-- The Options entry sets what the menu sets.
+step("52 combat mode in Options", function()
+    Settings.SetValue("KEYUI_COMBAT_MODE", "hide")
+    if keyui_settings.combat_mode ~= "hide" then
+        problem("52 combat mode in Options: mode=" .. tostring(keyui_settings.combat_mode))
+    end
+end)
+
+-- The mode switched to Close during the fight holds KeyUI back; switched to Hide again
+-- before the fight is over, it comes back after all. The minimap button's hold stays.
+step("53 mode to Close and back during the fight", function()
+    H.enter_combat()
+    Settings.SetValue("KEYUI_COMBAT_MODE", "close")
+    Settings.SetValue("KEYUI_COMBAT_MODE", "hide")
+    H.leave_combat()
+end)
+check_back("53 mode to Close and back during the fight", ALL_DEVICES)
+step("53b minimap hold, then the mode switched", function()
+    H.enter_combat()
+    toggle_minimap()
+    addon:SetCombatMode("stay")
+    addon:SetCombatMode("hide")
+    H.leave_combat()
+    if addon.open or addon.suspension then
+        problem("53b minimap hold: the mode switch took the hold off")
+    end
+    toggle_minimap()
+end)
+check_back("53b minimap hold, then the mode switched", ALL_DEVICES)
+-- /keyui controls with KeyUI hidden and due back: back as it was, the Controls window
+-- included, and not toggled shut on top of that.
+step("54 /keyui controls while suspended", function()
+    addon:ToggleControlsFrame(addon.keyboard_frame, "keyboard")
+    if not addon.controls_frame:IsShown() then
+        addon:ToggleControlsFrame(addon.keyboard_frame, "keyboard")
+    end
+    suspend_until_delay()
+    SlashCmdList["KeyUI"]("controls")
+    if not addon.controls_frame:IsShown() then
+        problem("54 /keyui controls while suspended: the Controls window is closed")
+    end
+    addon.controls_frame:Hide()
+end)
+check_back("54 /keyui controls while suspended", ALL_DEVICES)
+
+-- Edits on the other devices, and what happens to the question in odd corners.
+local function start_edit(device)
+    local controls = addon:get_controls_frame()
+    controls:Show()
+    addon.active_control_tab = device
+    addon.controls_frame.edit_layout_button:Click()
+    local key
+    for _, button in ipairs(addon["keys_" .. device]) do
+        if button:IsShown() then key = button break end
+    end
+    H.run_script(key, "OnEnter")
+    key:Hide()
+    addon["keys_" .. device .. "_edited"] = true
+    return key
+end
+local function no_edit_left(where)
+    if addon:IsEditResumePending() or addon:GetEditedDevice() then
+        problem(("%s: question up=%s, edit on %s"):format(where, tostring(addon:IsEditResumePending()),
+            tostring(addon:GetEditedDevice())))
+    end
+end
+
+for _, device in ipairs({ "mouse", "controller" }) do
+    step("55 " .. device .. " edit through a fight, Discard", function()
+        local key = start_edit(device)
+        H.enter_combat()
+        if key:IsKeyboardEnabled() then
+            problem("55 " .. device .. " edit: a hidden key still takes key input")
+        end
+        H.leave_combat()
+        if not addon:IsEditResumePending() or addon:GetEditedDevice() ~= device or key:IsShown() then
+            problem("55 " .. device .. " edit: edit or question lost")
+        else
+            addon.edit_resume_prompt.discard_button:Click()
+        end
+        addon.controls_frame:Hide()
+    end)
+    no_edit_left("55 " .. device .. " edit through a fight, Discard")
+    check_no_capture("55 " .. device .. " edit through a fight, Discard")
+end
+
+-- The edit gone some other way (another layout picked in Controls): the question goes too.
+step("56 the edit discarded elsewhere with the question up", function()
+    start_edit("keyboard")
+    H.enter_combat()
+    H.leave_combat()
+    addon:discard_keyboard_changes()
+end)
+no_edit_left("56 the edit discarded elsewhere with the question up")
+
+-- Held back with an edit, and a profile is imported: the edit goes with the layouts
+-- it was made on, and KeyUI opens with the profile.
+step("56b profile imported while held with an edit", function()
+    start_edit("keyboard")
+    H.enter_combat()
+    toggle_minimap()
+    H.leave_combat()
+    if not (addon.suspension and addon.suspension.held and addon:GetEditedDevice()) then
+        problem("56b profile imported while held: not held with the edit before the import")
+    end
+    local ok, err = addon:ImportProfileString(addon:SerializeProfile(addon:BuildProfileSnapshot()))
+    if not ok then problem("56b profile import: " .. tostring(err)) end
+end)
+check_back("56b profile imported while held with an edit", ALL_DEVICES)
+no_edit_left("56b profile imported while held with an edit")
+
+-- Closed with the question up and opened again: the devices that were up, not the ones
+-- the settings name. The mouse was closed with its Close button before the fight.
+step("57 question up, closed, opened: the same devices", function()
+    addon.mouse_image.close_button:Click()
+    start_edit("keyboard")
+    H.enter_combat()
+    H.leave_combat()
+    toggle_minimap()
+    toggle_minimap()
+end, { oracle = false })
+check_back("57 question up, closed, opened", "keyboard_frame controller_frame")
+if not addon:IsEditResumePending() then
+    problem("57 question up, closed, opened: no question")
+end
+
+-- Mode Stay open with the question still up, next fight, minimap button: KeyUI counts as
+-- closed at once while its frames wait for the end of the fight. The question must not
+-- stay behind, and the edit is kept for the next time KeyUI is opened.
+step("58 question up in a Stay-open fight, closed by minimap", function()
+    addon:SetCombatMode("stay")
+    H.enter_combat()
+    if not (addon.open and addon:IsEditResumePending()) then
+        problem("58 Stay-open fight: KeyUI or the question went away at combat start")
+    end
+    toggle_minimap()
+    if addon:IsEditResumePending() then
+        problem("58 Stay-open fight: the question stayed up over a closed KeyUI")
+    end
+    H.leave_combat()
+    if addon.open or shown_devices() ~= "" or (addon.edit_layout_dialog and addon.edit_layout_dialog:IsShown())
+        or addon.keyboard_locked ~= false then
+        problem(("58 Stay-open fight: open=%s on screen: %s locked=%s"):format(tostring(addon.open),
+            shown_devices(), tostring(addon.keyboard_locked)))
+    end
+    addon:SetCombatMode("hide")
+    toggle_minimap()
+    if not addon:IsEditResumePending() then
+        problem("58 Stay-open fight: no question when opened again")
+    else
+        addon.edit_resume_prompt.discard_button:Click()
+    end
+    addon.controls_frame:Hide()
+    toggle_minimap()
+    toggle_minimap()
+end)
+check_back("58 question up in a Stay-open fight", ALL_DEVICES)
+no_edit_left("58 question up in a Stay-open fight")
+
+-- Edit Layout, Save and a name typed with no key touched: still something to come back to.
+step("59 name dialog with an untouched layout", function()
+    local controls = addon:get_controls_frame()
+    controls:Show()
+    addon.active_control_tab = "keyboard"
+    addon.controls_frame.edit_layout_button:Click()
+    addon.edit_layout_dialog.save_button:Click()
+    addon.name_input_dialog.input_box:SetText("Untouched")
+    H.enter_combat()
+    H.leave_combat()
+    if not addon:IsEditResumePending() then
+        problem("59 name dialog with an untouched layout: no question")
+    else
+        addon.edit_resume_prompt.resume_button:Click()
+    end
+    if not addon.name_input_dialog:IsShown() or addon.name_input_dialog.input_box:GetText() ~= "Untouched" then
+        problem("59 name dialog with an untouched layout: dialog or name lost")
+    end
+    abandon_edit()
+end)
+no_edit_left("59 name dialog with an untouched layout")
+
+-- "Replace it?" is up when the fight starts: the popup goes with KeyUI and neither of its
+-- buttons runs. The name dialog it was asked for comes back with the edit.
+step("59b overwrite question up when combat starts", function()
+    keyui_settings.layout_edited_keyboard.Fourth = one_key_layout()
+    save_layout_as("keyboard", "Fourth")
+    if not StaticPopup_Visible("KEYUI_LAYOUT_OVERWRITE") then
+        problem("59b overwrite question: no confirmation")
+    end
+    H.enter_combat()
+    if StaticPopup_Visible("KEYUI_LAYOUT_OVERWRITE") then
+        problem("59b overwrite question: the popup stayed up in combat")
+    end
+    H.leave_combat()
+    if #keyui_settings.layout_edited_keyboard.Fourth ~= 1 then
+        problem("59b overwrite question: replaced without an answer")
+    end
+    if not addon:IsEditResumePending() then
+        problem("59b overwrite question: no question about the edit")
+    else
+        addon.edit_resume_prompt.resume_button:Click()
+    end
+    if not addon.name_input_dialog:IsShown() or addon.name_input_dialog.input_box:GetText() ~= "Fourth" then
+        problem("59b overwrite question: name dialog or name lost")
+    end
+    abandon_edit()
+    keyui_settings.layout_edited_keyboard.Fourth = nil
+end)
+no_edit_left("59b overwrite question up when combat starts")
+
+-- Mouseover Cast (issue #76) through a "Hide, then reopen" fight. Both act when a fight
+-- starts and ends: a spell binding changed while KeyUI is hidden has to wait for the end
+-- of the fight like any other, and KeyUI has to come back showing it.
+--
+-- phase is "hidden" (in the fight, binding just changed from Frostbolt to Fireball) or
+-- "back" (the fight is over and the delay has run).
+local function check_mouseover_through_hide(where, phase)
+    if phase == "hidden" then
+        -- Nothing protected is written in a fight: the override set before it stays, and
+        -- the change waits.
+        check_suspended(where)
+        check_mouseover(where, { F6 = "/cast [@mouseover,harm][] Frostbolt" })
+        check_report(where, " pending")
+    else
+        check_back(where, ALL_DEVICES)
+        check_mouseover(where, { F6 = "/cast [@mouseover,harm][] Fireball" })
+        if addon.mouseover_cast_pending then
+            problem(where .. ": the binding change is still pending after the fight")
+        end
+    end
+end
+
+step("60 mouseover cast, binding changed while hidden", function()
+    if not addon.open then SlashCmdList["KeyUI"]("") end
+    S.bindings.F6 = "Spell Frostbolt"
+    S.cvars.enableMouseoverCast = true
+    H.fire("CVAR_UPDATE", "enableMouseoverCast", "1")
+    H.flush()   -- the pass runs a frame later: F6 has its override before the fight
+    keyui_settings.combat_mode = "hide"
+    H.enter_combat()
+    S.bindings.F6 = "Spell Fireball"
+    H.fire("UPDATE_BINDINGS")
+end)
+check_mouseover_through_hide("60 mouseover cast, binding changed while hidden", "hidden")
+step("60b combat ends", function() H.leave_combat() end)
+check_mouseover_through_hide("60b combat ends", "back")
+step("60c mouseover cast off again", function()
+    S.cvars.enableMouseoverCast = false
+    H.fire("CVAR_UPDATE", "enableMouseoverCast", "0")
+    S.bindings.F6 = nil
+    H.fire("UPDATE_BINDINGS")
+    -- The mode stays "hide": the Full Reset step below needs it.
+end)
+
+-- Full Reset while KeyUI is held back with an edit: nothing of either is left, and the
+-- combat mode is back at its default. Last, because it wipes the session.
+step("61 Full Reset while held with an edit", function()
+    start_edit("keyboard")
+    H.enter_combat()
+    toggle_minimap()
+    H.leave_combat()
+    if not (addon.suspension and addon.suspension.held) then
+        problem("61 Full Reset: not held with the edit before the reset")
+    end
+    addon:ResetAddonSettings()
+    if addon.suspension or addon.open or addon:GetEditedDevice() or addon:IsEditResumePending() then
+        problem("61 Full Reset: suspension, edit or question left")
+    end
+    if keyui_settings.combat_mode ~= "close" then
+        problem("61 Full Reset: mode=" .. tostring(keyui_settings.combat_mode))
+    end
+end, { oracle = false })
 
 if mode == "dump" then
     io.write(table.concat(out, "\n"), "\n")

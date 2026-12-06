@@ -546,6 +546,17 @@ function StaticPopup_Show(which, text_arg1, text_arg2, data)
     H.last_popup_text = popup.EditBox:GetText()
     return popup
 end
+-- StaticPopup_Hide runs the dialog's OnHide only, neither OnAccept nor OnCancel.
+function StaticPopup_Visible(which)
+    if popup:IsShown() and H.last_popup == which then return which, popup end
+    return nil
+end
+function StaticPopup_Hide(which)
+    if StaticPopup_Visible(which) then
+        popup:Hide()
+        H.last_popup = nil
+    end
+end
 function StaticPopup_OnClick() end
 function HideUIPanel(f) if f then f:Hide() end end
 function GameTooltip_SetTitle() end
@@ -647,6 +658,7 @@ local function settings_object()
     end })
 end
 local category_id = 0
+H.proxy_settings = {}
 Settings = {
     VarType = { Boolean = "boolean", Number = "number", String = "string" },
     Default = { True = true, False = false },
@@ -657,7 +669,12 @@ Settings = {
         return category, layout
     end,
     RegisterAddOnCategory = function() end,
-    RegisterProxySetting = function() return settings_object() end,
+    -- Proxy settings keep their getter and setter, so a step can change one the way the
+    -- Options panel does (Settings.SetValue below).
+    RegisterProxySetting = function(_, variable, _, _, _, get, set)
+        H.proxy_settings[variable] = { get = get, set = set }
+        return settings_object()
+    end,
     RegisterAddOnSetting = function() return settings_object() end,
     CreateCheckbox = function() return settings_object() end,
     CreateDropdown = function() return settings_object() end,
@@ -667,7 +684,13 @@ Settings = {
         local data = {}
         return { Add = function(_, v, label) data[#data + 1] = { v, label } end, GetData = function() return data end }
     end,
-    SetValue = function() end,
+    -- As SettingMixin:ApplyValue: the setter runs only when the value changes.
+    SetValue = function(variable, value)
+        local proxy = H.proxy_settings[variable]
+        if proxy and proxy.get() ~= value then
+            proxy.set(value)
+        end
+    end,
     OpenToCategory = function() H.opened_settings = true end,
 }
 function CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags)

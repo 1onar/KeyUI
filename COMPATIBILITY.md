@@ -295,7 +295,7 @@ binding; only `binding_info_cache` (binding string → pattern, label) remains, 
   uses the slot from the last sync until combat ends. Fixing that would mean delegating
   the click to the real action button (`type = "click"`), which is a separate change.
 
-**Controls that only work out of combat.** With "Stay open in combat" the whole UI stays
+**Controls that only work out of combat.** With combat mode "Stay open" the whole UI stays
 reachable during a fight. Everything that moves, scales or hides a device frame or a key
 (size slider, dragging the controller frame, Edit Layout and the edit-mode drag/delete),
 and every `SetBinding`/`SaveBindings` from the right-click menu (`#nocombat`), goes through
@@ -364,6 +364,40 @@ again when KeyUI opens. Hiding UIParent (Alt+Z, cinematics) fires `OnHide` on Ke
 too; that is not a close, and the hooks in `get_*_frame` skip it while the frame itself is
 still shown.
 
+**Suspended: hidden and due back.** `keyui_settings.combat_mode` says what an open KeyUI
+does when combat starts: `"close"` (default), `"hide"` or `"stay"`. The old boolean
+`stay_open_in_combat` is migrated in `InitializeGeneralSettings` (`true` to `"stay"`,
+`false` to `"close"`); it wins over `combat_mode` whenever it is present, because an imported
+profile has been normalised, and so given a `combat_mode`, before the migration runs. (A
+KeyUI from before the combat modes writes the old key again, so going back to it and
+forward once more ends on Close or Stay open, whatever was chosen in between.)
+
+`"hide"` is built on `addon:Suspend()` / `addon:Resume()` (Core.lua, "Suspend and
+resume"), called at the start and the end of a fight. Suspended is a third state next to
+open and closed:
+
+- The frames are hidden inside the `PLAYER_REGEN_DISABLED` handler, like a close, and
+  `addon.open` is false, so a suspended KeyUI is as idle as a closed one. `addon.suspension`
+  holds what was up (device frames, the Controls window) and whether the fight is still on.
+  The `KEYUI_LAYOUT_OVERWRITE` popup is hidden with the rest, which runs neither button.
+- The hide is not a close: `on_frame_hide` returns while `addon.suspension` is set, so the
+  discard a close runs does not happen. A layout edit stays in memory as it is (moved and
+  removed keys, lock and edited flags, the name typed so far).
+- After the fight KeyUI comes back after `RESUME_DELAY` (1.5 s), dead or alive. A second
+  pull within that time calls the return off. `addon:ResumeNow` shows the snapshot's
+  devices (not the `show_*` settings) and runs what opening runs (`addon:RefreshAfterOpen`).
+- The minimap button during the fight, or switching the mode to Close, sets
+  `suspension.held`, and nothing comes back by itself. Opening KeyUI by hand always resumes.
+- An edit that was going on is asked about (`addon:ShowEditResumePrompt`, Frames/Controls.lua):
+  "Resume Editing" or "Discard". It is KeyUI's own frame, not a `StaticPopup`: the client
+  calls a popup's `OnCancel` for ESC, a timeout and another popup taking its place, so a
+  discard could happen without a click. Until the answer the keys take no key input and
+  cannot be dragged (`addon:IsEditResumePending`). Closing KeyUI with the question
+  unanswered keeps the edit, and the question returns with the next open.
+- `Suspend` refuses in combat lockdown (nothing can be hidden then) and the caller closes
+  as before; `ResumeNow` refuses as well and the end of the fight tries again.
+- Nothing is saved: after `/reload` or a logout KeyUI is closed.
+
 **Icons that arrive late.** Item and spell textures can be missing on the first query.
 State events get the light `refresh_icons` pass rather than a full `set_key`, so that pass
 also rebuilds a key whose icon is hidden while its slot, spell or macro now has a texture
@@ -374,7 +408,7 @@ also rebuilds a key whose icon is hidden while its slot, spell or macro now has 
 Nobody can test in-game before a release, so `tools/harness/check.sh` runs KeyUI under plain
 Lua 5.1 in a stand-in client (`wow.lua`) through a fixed session (`run.lua`): open,
 modifiers, paging, bonus bar, slot and binding changes, late icons, Bartender paging, Alt+Z,
-combat (staying open and closing), reopening, `/keyui report`. After each step every visible
+combat (staying open, closing, hiding and coming back), reopening, `/keyui report`. After each step every visible
 bound key is compared with what the game state says it should show and what a click should
 use. Lua errors and calls the client would block in combat count as failures. It runs on all
 five client flavors in `pr-check.yml`.
@@ -408,7 +442,16 @@ menu, on a bigger layout and in combat, where the style waits for the fight to e
 turns Mouseover Cast on and off for keys bound straight to a spell (with a modifier key, a
 binding changed in combat, a spell learned while KeyUI is closed). It
 unticks a device in Options, closes the other two and starts a fight (the device left on
-screen has to close), and starts combat during a frame drag and a key drag. It
+screen has to close), and starts combat during a frame drag and a key drag. For the
+combat modes (issue #82) it migrates the old setting (also from an imported profile) and
+goes through "Hide, then reopen": state changed during the fight, a closed device and the
+Controls window, the minimap button and `/keyui` during the fight, a second pull within
+the delay, a layout edit (question, Resume Editing, the name dialog, Discard, closing with
+the question up, the overwrite popup up, a profile import), lockdown arriving before the
+event, the Options entry
+(the stand-in's proxy settings run their setters), mode switches during a fight, a
+Mouseover Cast binding changed while hidden and a Full Reset while held back with an edit. The stand-in runs timers at once, so the length of the
+delay is not covered. It
 does not model rendering, real API return values beyond what the
 session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
@@ -644,7 +687,7 @@ Notes from that pass:
 - [ ] Fallback regression: `frame_attr_chain` and numeric/MultiBar fallback produce the same final slot for equivalent Dominos bindings
 
 #### Combat and refresh paths
-- [ ] `/keyui perf on`, "Stay open in combat" on, 60 s on a training dummy: `refresh_keys` only counts structural changes (page, form, slot, bindings), not one per cast
+- [ ] `/keyui perf on`, combat mode "Stay open", 60 s on a training dummy: `refresh_keys` only counts structural changes (page, form, slot, bindings), not one per cast
 - [ ] Icons still follow: talent replacement spells, macro icon edits, macros with conditions, druid forms, stealth, vehicle/skyriding, pet bar, Bartender/Dominos/ElvUI paging
 - [ ] A binding changed in combat (Clique hover-cast, vehicle) shows at once
 - [ ] Shift+click on a key in combat uses the Shift layer's action; a layer without an action does nothing (not slot 1); right-click with or without modifiers never uses an action
@@ -652,14 +695,14 @@ Notes from that pass:
 - [ ] With KeyUI closed in combat, the Retail AddOn performance view shows no KeyUI CPU
 - [ ] Reopening after a closed fight: modifiers, page, cooldowns, charge/LoC, flash and equipped border are right
 - [ ] No `ADDON_ACTION_BLOCKED` (BugSack, `/console taintLog 1`)
-- [ ] "Stay open in combat" + "Close on ESC": ESC during combat does nothing to KeyUI and raises nothing; after combat ESC closes it again
+- [ ] Combat mode "Stay open" + "Close on ESC": ESC during combat does nothing to KeyUI and raises nothing; after combat ESC closes it again
 - [ ] Hovering mouse and controller keys in combat raises nothing; in locked mode a keypress over any key goes to the game, also after an edit session
 - [ ] `/reload`, open KeyUI without moving the pointer over it, press a movement key or an ability at once: it works; `/keyui report` with KeyUI open shows `capture=0`
 - [ ] Edit Layout, hover a key, Cancel or Save without leaving the key: keypresses reach the game again at once
 - [ ] Edit mode, all three devices: hover a key, leave, hover again, press a key: the key is renamed
 - [ ] Untick "Show Mouse" in Options with KeyUI open, close the keyboard with its Close button, start a fight: the mouse window closes too, and before the fight its keys still follow page and modifier changes
 - [ ] Start a fight while dragging a KeyUI window, and while dragging a key in edit mode; release the button during the fight: no `ADDON_ACTION_BLOCKED`, nothing sticks to the pointer
-- [ ] "Stay open in combat", in a fight: size slider, dragging the controller frame, Edit Layout and right-click → Unbind each print "This can't be changed during combat." once and raise nothing
+- [ ] Combat mode "Stay open", in a fight: size slider, dragging the controller frame, Edit Layout and right-click → Unbind each print "This can't be changed during combat." once and raise nothing
 - [ ] Tick Shift in Controls, click Edit Layout: the keys leave the Shift layer at once, and stay on the base layer after Cancel
 - [ ] After using a Blizzard dialog with a name field (pet rename, guild bank tab), Import Profile still accepts a full profile string
 - [ ] Anniversary and Classic Era: controller layout keys show text labels (PAD1, ...), not blanks; Retail, Forever and MoP show the glyphs
@@ -698,6 +741,21 @@ Set a key to a spell through KeyUI's right-click menu on a key that has no actio
 - [ ] Bind another spell to the key during a fight: the new spell casts with mouseover from the end of the fight on; no error, no "blocked" message
 - [ ] Learn a new rank or a new spell bound before: it follows Mouseover Cast without a `/reload`
 - [ ] With KeyUI disabled, the key still casts the spell on the target
+
+#### Combat modes (issue #82)
+- [ ] After updating: an install that had "Combat" ticked in the arrow menu shows "Stay open" in Options → When Combat Starts and in arrow menu → Combat; one that had not shows "Close". `/dump keyui_settings.stay_open_in_combat` prints nil
+- [ ] "Close": KeyUI closes when combat starts and stays closed afterwards (as before)
+- [ ] "Hide, then reopen": on a pull all KeyUI windows go, nothing is printed to chat; about 1.5 s after the fight they are back in place; page, modifiers, cooldowns and bindings changed during the fight are right; no `ADDON_ACTION_BLOCKED`
+- [ ] Hide, then reopen, two pulls a second apart: KeyUI does not flash up in between
+- [ ] Hide, then reopen with the mouse window closed by its Close button, the Controls window open on the controller tab and Shift ticked: after the fight keyboard and controller are back, the mouse is not, Controls is open on the same tab with Shift ticked
+- [ ] Hide, then reopen, minimap button during the fight: "Will stay closed after combat.", and it does; clicking again says "Will reopen after combat.", and it does. `/keyui` during the fight: "Will reopen after combat." The minimap tooltip names the mode, and during the fight what will happen afterwards
+- [ ] Hide, then reopen, die in the fight: KeyUI comes back about 1.5 s after the fight
+- [ ] Hide, then reopen, combat during Edit Layout (a key dragged, another Shift+clicked away): after the fight the keys are as they were left and "Layout Edit Interrupted" asks. Until answered, hovering a key and pressing a movement key moves the character, and keys cannot be dragged. "Resume Editing" brings the Edit Layout dialog back; "Discard" restores the layout and opens Controls
+- [ ] The same with the Save Layout name dialog open and a name half typed: "Resume Editing" brings the dialog back with that name. The same with "A keyboard layout named ... already exists. Replace it?" up: the popup goes at the pull, nothing is replaced, and "Resume Editing" brings the name dialog back
+- [ ] With the question up, press ESC (or click the minimap button): KeyUI closes, no "Changes discarded."; opening it again shows the edit and the question
+- [ ] Hidden for a fight, `/reload`: KeyUI is closed afterwards; `/keyui report` during a fight it is hidden for shows `suspended=combat`
+- [ ] Full Reset puts the mode back to "Close"; importing a profile applies the mode it carries, and one exported by an older KeyUI with "Combat" ticked gives "Stay open"
+- [ ] All three modes on Retail and on one Classic client; switching modes during a fight raises nothing
 
 ### In-Game Test Commands
 
