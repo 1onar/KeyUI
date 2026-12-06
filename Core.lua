@@ -463,8 +463,42 @@ local miniButton = LDB:NewDataObject("KeyUI", {
         -- Add blank line for spacing
         tooltip:AddLine(" ")
 
+        -- The current combat behaviour, always shown so it is readable without opening the
+        -- Combat submenu or Options.
+        local mode = addon:GetCombatMode()
+        local mode_label = mode
+        for _, option in ipairs(addon.COMBAT_MODE_OPTIONS) do
+            if option[1] == mode then
+                mode_label = option[2]
+                break
+            end
+        end
+        tooltip:AddLine("|cffffffffWhen combat starts:|r |cFF00FF00" .. mode_label .. "|r")
+
+        -- Hidden for a fight right now: the live state a Left-Click toggles. Matches the
+        -- OnClick gate (addon.suspension and InCombatLockdown), so the hint is always true.
+        local suspended = addon.suspension and InCombatLockdown()
+        if suspended then
+            if addon.suspension.held then
+                tooltip:AddLine("|cffffffffHidden for combat:|r |cFF00FF00will stay closed afterwards|r")
+            else
+                tooltip:AddLine("|cffffffffHidden for combat:|r |cFF00FF00will reopen afterwards|r")
+            end
+        end
+
+        -- Add blank line for spacing
+        tooltip:AddLine(" ")
+
         -- Add description lines with custom colors
-        tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to toggle addon|r")
+        if suspended then
+            if addon.suspension.held then
+                tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to reopen after combat|r")
+            else
+                tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to keep it closed|r")
+            end
+        else
+            tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to toggle addon|r")
+        end
         tooltip:AddLine("|cffffffffRight-Click|r |cFF00FF00to open options|r")
     end,
 })
