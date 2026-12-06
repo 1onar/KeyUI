@@ -20,11 +20,11 @@ _G.HARNESS = H
 
 H.flavor = os.getenv("KEYUI_FLAVOR") or "forever"
 local BUILDS = {
-    retail      = { "12.1.5", "70783", "Nov 1 2026", 120105 },
-    forever     = { "1.60.1", "70938", "Nov 1 2026", 16001 },
-    mists       = { "5.5.4", "70631", "Nov 1 2026", 50504 },
-    anniversary = { "2.5.6", "70577", "Nov 1 2026", 20506 },
-    classic_era = { "1.15.9", "70576", "Nov 1 2026", 11509 },
+    retail      = { "12.1.7", "71319", "Dec 1 2026", 120107 },
+    forever     = { "1.60.1", "71309", "Dec 1 2026", 16001 },
+    mists       = { "5.5.4", "71317", "Dec 1 2026", 50504 },
+    anniversary = { "2.5.6", "71321", "Dec 1 2026", 20506 },
+    classic_era = { "1.15.9", "71313", "Dec 1 2026", 11509 },
 }
 local build = assert(BUILDS[H.flavor], "unknown KEYUI_FLAVOR " .. H.flavor)
 local MODERN = H.flavor == "retail" or H.flavor == "forever"

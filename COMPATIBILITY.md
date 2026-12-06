@@ -4,14 +4,14 @@
 
 KeyUI uses an **All-in-One approach** with runtime version detection to support all active WoW versions from a single codebase:
 
-- **Retail** (12.1.5 and 12.1.0 Midnight) - Build 120105 / 120100
+- **Retail** (12.1.7 and 12.1.5 Midnight) - Build 120107 / 120105
 - **Forever** (1.60.1) - Build 16001
 - **MoP Classic** (5.5.4) - Build 50504
 - **Anniversary Edition** (2.5.6) - Build 20506
 - **Classic Era** (1.15.9) - Build 11509
 
 **Forever is not a Classic client.** Its content is classic Azeroth, but it runs the Mainline
-client: the 12.1.5 API with secret values, the Mainline templates and the Mainline atlases.
+client: the Retail 12.1 API with secret values, the Mainline templates and the Mainline atlases.
 Its build number only looks like Classic. Code that follows the *client* therefore checks
 `addon.VERSION.isModern` (Retail or Forever), not `isRetail`. The Forever UI adds a handful of
 `Camelot` overrides (`Blizzard_ActionBar/Camelot/`) that change looks, not action slots.
@@ -19,15 +19,15 @@ Its build number only looks like Classic. Code that follows the *client* therefo
 ### Local API Snapshots Used for Compatibility Validation
 
 `API/` (gitignored) holds one Blizzard UI source snapshot per client, used as source-of-truth
-during compatibility audits. Last refreshed 2026-11-22:
+during compatibility audits. Last refreshed 2026-12-06:
 
 | Folder | Client | Build | `_resources` build |
 |---|---|---|---|
-| `API/retail` | Retail | 12.1.5.70961 | 12.1.5 (70448) |
-| `API/forever` | Forever | 1.60.1.71037 | 1.60.1 (70938) |
-| `API/mists` | MoP Classic | 5.5.4.71060 | 5.5.4 (69155) |
-| `API/anniversary` | Anniversary | 2.5.6.70577 | 2.5.6 (68575) |
-| `API/classic_era` | Classic Era | 1.15.9.70576 | 1.15.9 (69109) |
+| `API/retail` | Retail | 12.1.7.71319 | 12.1.7 (71263) |
+| `API/forever` | Forever | 1.60.1.71309 | 1.60.1 (71139) |
+| `API/mists` | MoP Classic | 5.5.4.71317 | 5.5.4 (69155) |
+| `API/anniversary` | Anniversary | 2.5.6.71321 | 2.5.6 (68575) |
+| `API/classic_era` | Classic Era | 1.15.9.71313 | 1.15.9 (69109) |
 
 Each folder holds:
 
@@ -73,7 +73,7 @@ All version detection is centralized in `VersionCompat.lua`. This module runs at
 
 ```lua
 addon.VERSION = {
-    build = 120105,              -- Raw build number
+    build = 120107,              -- Raw build number
     isRetail = true,             -- Build >= 100000
     isForever = false,           -- Build 16000-17000 (WoW Forever)
     isModern = true,             -- isRetail or isForever: the Mainline client family
@@ -82,7 +82,7 @@ addon.VERSION = {
     isAnniversary = false,       -- Build 20500-30000
     isMoP = false,               -- Build 50500-60000
     USE_ATLAS = true,            -- Atlas API available (isModern)
-    string = "Retail (Build 120105)"  -- Human-readable version
+    string = "Retail (Build 120107)"  -- Human-readable version
 }
 ```
 
@@ -518,7 +518,7 @@ KeyUI provides custom fallback implementations for Classic:
 
 Before releasing, test on **all 5 WoW versions**:
 
-### Retail (Build 120105, `API/retail`)
+### Retail (Build 120107, `API/retail`)
 - [ ] Addon loads without Lua errors
 - [ ] Atlas textures load correctly (no custom BLP files used)
 - [ ] `C_SpellBook` API functions correctly
@@ -697,13 +697,13 @@ end
 The `KeyUI.toc` file supports multiple WoW versions via a single multi-value interface entry:
 
 ```
-## Interface: 120105, 120100, 50504, 20506, 16001, 11509
+## Interface: 120107, 120105, 50504, 20506, 16001, 11509
 ```
 
 This allows a **single addon package** to work on all WoW versions automatically.
 
-Two Retail interface versions are listed on purpose. `120105` is the current target, but
-`120100` clients are still in circulation, and a TOC that names only one of them gets flagged
+Two Retail interface versions are listed on purpose. `120107` is the current target, but
+`120105` clients are still in circulation, and a TOC that names only one of them gets flagged
 as out of date on the other. Bartender4 and AdvancedInterfaceOptions do the same. The Classic
 values were cross-checked against ElvUI, Dominos, Bartender4 and AdvancedInterfaceOptions,
 which all declare `50504`, `20506` and `11509`.
@@ -770,5 +770,5 @@ Users downloading from CurseForge/Wago will automatically receive the correct ve
 ---
 
 **Maintained by:** KeyUI Development Team
-**Last Updated:** 2026-11-14
-**Supported Versions:** Retail 12.1.5 + 12.1.0, Forever 1.60.1, MoP 5.5.4, Anniversary 2.5.6, Classic Era 1.15.9
+**Last Updated:** 2026-12-06
+**Supported Versions:** Retail 12.1.7 + 12.1.5, Forever 1.60.1, MoP 5.5.4, Anniversary 2.5.6, Classic Era 1.15.9
