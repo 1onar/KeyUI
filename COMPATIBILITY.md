@@ -302,6 +302,8 @@ and every `SetBinding`/`SaveBindings` from the right-click menu (`#nocombat`), g
 `addon:IsBlockedByCombat()` first: it refuses during lockdown and prints one chat line per
 fight. The settings reset and the profile import refuse as well; both close and rebuild
 KeyUI. Keyboard and mouse frames check `InCombatLockdown()` before `StartMoving` directly.
+A drag that is still going on when combat starts is ended from `PLAYER_REGEN_DISABLED`
+(`addon:StopAllFrameDrags`); `StopMovingOrSizing` is refused once lockdown has begun.
 Key Style (issue #77) swaps the backdrop of the secure keyboard keys, so a change during a
 fight is stored at once but drawn by `FlushDeferredUiUpdates` when it ends; Key Opacity uses
 `SetAlpha`, which is not protected, and applies at once.
@@ -405,6 +407,8 @@ pointer on the keyboard, in its arrow menu and away), uses `/keyui controls` and
 menu, on a bigger layout and in combat, where the style waits for the fight to end), and
 turns Mouseover Cast on and off for keys bound straight to a spell (with a modifier key, a
 binding changed in combat, a spell learned while KeyUI is closed). It
+unticks a device in Options, closes the other two and starts a fight (the device left on
+screen has to close), and starts combat during a frame drag and a key drag. It
 does not model rendering, real API return values beyond what the
 session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
@@ -653,6 +657,8 @@ Notes from that pass:
 - [ ] `/reload`, open KeyUI without moving the pointer over it, press a movement key or an ability at once: it works; `/keyui report` with KeyUI open shows `capture=0`
 - [ ] Edit Layout, hover a key, Cancel or Save without leaving the key: keypresses reach the game again at once
 - [ ] Edit mode, all three devices: hover a key, leave, hover again, press a key: the key is renamed
+- [ ] Untick "Show Mouse" in Options with KeyUI open, close the keyboard with its Close button, start a fight: the mouse window closes too, and before the fight its keys still follow page and modifier changes
+- [ ] Start a fight while dragging a KeyUI window, and while dragging a key in edit mode; release the button during the fight: no `ADDON_ACTION_BLOCKED`, nothing sticks to the pointer
 - [ ] "Stay open in combat", in a fight: size slider, dragging the controller frame, Edit Layout and right-click → Unbind each print "This can't be changed during combat." once and raise nothing
 - [ ] Tick Shift in Controls, click Edit Layout: the keys leave the Shift layer at once, and stay on the base layer after Cancel
 - [ ] After using a Blizzard dialog with a name field (pet rename, guild bank tab), Import Profile still accepts a full profile string
