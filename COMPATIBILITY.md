@@ -368,10 +368,9 @@ custom layout that shares a built-in name as after `/reload`, saves over custom 
 deleted and the keys rebuilt), steps through the three Frame Buttons modes (with the
 pointer on the keyboard, in its arrow menu and away) and uses `/keyui controls` and
 `/keyui options`, also in combat. It does not model rendering, real API return values beyond what the
-session sets up, or secret values. `H.frame` ticks only frames with an `OnUpdate` set by
-`SetScript`; a frame whose `OnUpdate` is only hooked never ticks there, while the client runs
-the hook (nothing in KeyUI hooks an `OnUpdate` without setting one today). A green run says the logic holds for these steps, not that
-the client agrees -- testers' `/keyui report` stays the final word.
+session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
+script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
+steps, not that the client agrees -- testers' `/keyui report` stays the final word.
 
 ### Lint (`luacheck`)
 

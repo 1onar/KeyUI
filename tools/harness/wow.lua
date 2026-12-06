@@ -565,11 +565,13 @@ C_Timer = {
 }
 
 -- One rendered frame: OnUpdate on every visible frame, then the timers queued so far.
+-- A frame ticks when it has an OnUpdate script or only hooks on one (HookScript without
+-- SetScript), as the client runs both.
 function H.frame(elapsed)
     elapsed = elapsed or 0.2
     for i = 1, #all_frames do
         local w = all_frames[i]
-        if w._scripts.OnUpdate and is_visible(w) then
+        if (w._scripts.OnUpdate or w._hooks.OnUpdate) and is_visible(w) then
             run_script(w, "OnUpdate", elapsed)
         end
     end
