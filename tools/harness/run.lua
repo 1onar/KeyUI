@@ -822,6 +822,29 @@ for device, name in pairs(SAVED_NAMES) do
     end
 end
 
+-- W is bound to MOVEFORWARD and shows a 30x30 arrow. Its saved row keeps the key's full
+-- icon size, or the icon stays small once the key is renamed and rebound (issue #83).
+do
+    local arrow
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() and button.raw_key == "W" then
+            arrow = math.floor(button.icon:GetWidth() + 0.5)
+        end
+    end
+    if arrow ~= 30 then
+        problem(("36 save: W shows a %s px icon, expected the 30 px movement arrow"):format(tostring(arrow)))
+    end
+    local row
+    for _, saved in ipairs(keyui_settings.layout_edited_keyboard[SAVED_NAMES.keyboard] or {}) do
+        if saved[1] == "W" then row = saved end
+    end
+    if not row then
+        problem("36 save: the saved keyboard layout has no row for W")
+    elseif row[6] ~= 50 or row[7] ~= 50 then
+        problem(("36 save: W saved with a %sx%s icon, expected 50x50"):format(tostring(row[6]), tostring(row[7])))
+    end
+end
+
 -- A custom layout under a built-in layout's name is hidden by the built-in one the next
 -- time KeyUI opens; none of the ways to name a layout may produce one.
 step("37 built-in layout names refused", function()
@@ -927,6 +950,32 @@ step("39c save over another layout, cancel", function()
 end)
 if #keyui_settings.layout_edited_keyboard.Third ~= 1 then
     problem("39c save over another layout: replaced although cancelled")
+end
+
+-- A layout saved before that fix: Q (bound to a spell) carries an arrow's 30x30 on a
+-- 60x60 key, LEFT a 30x30 icon on a 40x40 key as on the built-in thumbpads.
+local function shown_icon_sizes()
+    local sizes = {}
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then
+            sizes[button.raw_key] = math.floor(button.icon:GetWidth() + 0.5)
+        end
+    end
+    return sizes
+end
+step("39d reopen a layout saved with a shrunken icon", function()
+    keyui_settings.layout_edited_keyboard.Shrunk = {
+        { "Q", 6, -6, 60, 60, 30, 30 }, { "LEFT", 68, -6, 40, 40, 30, 30 } }
+    addon:select_custom_keyboard_layout("Shrunk", keyui_settings.layout_edited_keyboard.Shrunk)
+end)
+do
+    local sizes = shown_icon_sizes()
+    if sizes.Q ~= 50 then
+        problem(("39d shrunken icon: Q shows a %s px icon, expected 50"):format(tostring(sizes.Q)))
+    end
+    if sizes.LEFT ~= 30 then
+        problem(("39d shrunken icon: LEFT shows a %s px icon, expected its own 30"):format(tostring(sizes.LEFT)))
+    end
 end
 
 if mode == "dump" then

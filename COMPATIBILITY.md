@@ -363,9 +363,11 @@ ancestors), protected frames in combat (including `StartMoving`, `SetBinding` an
 pooled popups (inherited letter limit, formatted text) and the Gamepad atlases missing on
 Anniversary and Classic Era. The session also uses the Controls window during combat,
 pins Shift with its checkbox and opens Edit Layout, exports a profile, deletes a layout
-named with a `%`, saves a layout on each device, tries the built-in layout names, reopens a
+named with a `%`, saves a layout on each device (a key showing a movement arrow keeps its
+full icon size), tries the built-in layout names, reopens a
 custom layout that shares a built-in name as after `/reload`, saves over custom layouts
-(the one being edited, another one confirmed and cancelled), turns Fill Gaps on (with a key
+(the one being edited, another one confirmed and cancelled), reopens a layout saved with
+an arrow's shrunken icon size, turns Fill Gaps on (with a key
 deleted and the keys rebuilt), steps through the three Frame Buttons modes (with the
 pointer on the keyboard, in its arrow menu and away) and uses `/keyui controls` and
 `/keyui options`, also in combat. It does not model rendering, real API return values beyond what the
@@ -626,6 +628,8 @@ Notes from that pass:
 - [ ] Importing a layout string named like a built-in layout stores it as `<name> (2)`
 - [ ] A custom layout saved under a built-in name with an older KeyUI is still shown after `/reload`
 - [ ] Saving under the name of another custom layout asks "Replace it?"; Cancel returns to the name dialog; saving the edited custom layout under its own name does not ask
+- [ ] W bound to Move Forward (arrow icon): save a custom keyboard layout, rename W to CTRL-F2 in Edit Layout and bind an ability to it: the ability's icon fills the key like its neighbours (issue #83)
+- [ ] A custom keyboard layout saved with an older KeyUI whose keys show a small icon with a wide margin: after the update those keys show full-size icons; the Tartarus thumbpad keys keep their smaller icons
 
 #### Fill Gaps and Frame Buttons (issue #77)
 - [ ] Tartarus V2, arrow menu: Background off, Fill Gaps on. Walking around, no game world shows between neighbouring keys; the area outside the keys stays see-through

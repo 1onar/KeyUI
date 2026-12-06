@@ -3,6 +3,9 @@ local _, addon = ...
 -- Use centralized version detection from VersionCompat.lua
 local USE_ATLAS = addon.VERSION.USE_ATLAS
 
+-- Icon size of a key whose layout row gives none (a 60x60 key).
+local DEFAULT_ICON_SIZE = { width = 50, height = 50 }
+
 -- Function to save the keyboard's position and scale
 function addon:save_keyboard_position()
     if not addon.keyboard_frame then
@@ -289,6 +292,11 @@ function addon:save_keyboard_layout(layout_name, force)
             local x = floor(button:GetLeft() - addon.keyboard_frame:GetLeft() - x_offset + 0.5)
             local y = floor(button:GetTop() - addon.keyboard_frame:GetTop() - y_offset + 0.5)
 
+            -- The key's own icon size, not the one on screen: a key bound to a movement
+            -- command shows a 30x30 arrow, and saving that size shrank the icon of whatever
+            -- the key was bound to later (issue #83).
+            local icon_size = button.original_icon_size or DEFAULT_ICON_SIZE
+
             -- Save button properties: label, position, width, height, and icon sizes
             keyui_settings.layout_edited_keyboard[name][#keyui_settings.layout_edited_keyboard[name] + 1] = {
                 button.raw_key,                         -- Button name (column 1)
@@ -296,8 +304,8 @@ function addon:save_keyboard_layout(layout_name, force)
                 y,                                      -- Y position normalized (column 3)
                 floor(button:GetWidth() + 0.5),         -- Width (column 4)
                 floor(button:GetHeight() + 0.5),        -- Height (column 5)
-                floor(button.icon:GetWidth() + 0.5),    -- Icon Width (column 6)
-                floor(button.icon:GetHeight() + 0.5)    -- Icon Height (column 7)
+                floor(icon_size.width + 0.5),           -- Icon Width (column 6)
+                floor(icon_size.height + 0.5)           -- Icon Height (column 7)
             }
         end
     end
@@ -392,6 +400,19 @@ local modifier_keys = {
     LSHIFT = true, RSHIFT = true,
 }
 
+-- Layouts saved before issue #83 was fixed can hold the 30x30 of a movement arrow as the
+-- icon size of a full-size key. Such a key gets the icon a key of its size has by
+-- default (side minus 10: 50 on a 60 key). The built-in layouts use 30x30 icons only on
+-- 40x40 keys, which this leaves alone.
+local function repair_icon_size(key_width, key_height, icon_width, icon_height)
+    if icon_width and icon_height and icon_width <= 30 and icon_height <= 30
+        and key_width >= 50 and key_height >= 50 then
+        local side = math.min(key_width, key_height) - 10
+        return side, side
+    end
+    return icon_width, icon_height
+end
+
 -- Updates the keyboard layout by creating, positioning, and resizing key frames based on the current configuration
 function addon:generate_keyboard_key_frames()
     local active_count = 0
@@ -429,6 +450,8 @@ function addon:generate_keyboard_key_frames()
                     button:SetHeight(60)
                 end
 
+                icon_width, icon_height = repair_icon_size(key_width or 60, key_height or 60,
+                    icon_width, icon_height)
                 if icon_width and icon_height then
                     button.icon:SetWidth(icon_width)
                     button.icon:SetHeight(icon_height)
