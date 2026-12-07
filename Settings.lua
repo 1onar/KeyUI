@@ -131,6 +131,30 @@ local function InitializeSettingsPanel()
     Settings.CreateSlider(category, keyOpacitySetting, keyOpacityOptions,
         "Opacity of the keys on the keyboard, mouse and controller windows")
 
+    -- Combat Header + Settings (issue #82)
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Combat"))
+
+    -- Combat Mode Dropdown. The Combat submenu of the arrow menus sets the same value.
+    local function GetCombatModeOptions()
+        local container = Settings.CreateControlTextContainer()
+        for _, option in ipairs(addon.COMBAT_MODE_OPTIONS) do
+            container:Add(option[1], option[2])
+        end
+        return container:GetData()
+    end
+
+    local combatModeSetting = Settings.RegisterProxySetting(
+        category,
+        "KEYUI_COMBAT_MODE",
+        Settings.VarType.String,
+        "When Combat Starts",
+        "close",
+        function() return addon:GetCombatMode() end,
+        function(value) addon:SetCombatMode(value) end
+    )
+    Settings.CreateDropdown(category, combatModeSetting, GetCombatModeOptions,
+        "What an open KeyUI does when combat starts: Close, Hide, then reopen (KeyUI comes back as it was shortly after the fight, and asks before going on with a layout edit) or Stay open")
+
     -- Font Header + Settings
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Font"))
 

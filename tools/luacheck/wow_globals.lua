@@ -84,8 +84,10 @@ return {
         "Settings", -- all
         "SettingsPanel", -- all
         "StaticPopup1", -- all
+        "StaticPopup_Hide", -- all
         "StaticPopup_OnClick", -- all
         "StaticPopup_Show", -- all
+        "StaticPopup_Visible", -- all
         "TARGET", -- all
         "UIParent", -- all
         "UISpecialFrames", -- all

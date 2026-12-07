@@ -94,6 +94,7 @@ KeyUI integrates seamlessly with popular addons, including:
 - **Choose Your Layout:** Select a Keyboard, Mouse, or Controller layout from the main menu.  
 - **Tidy the Windows:** The arrow menu on each window turns the background or mouse picture off; **Fill Gaps** closes the gaps between keyboard keys without it. **Buttons** (also under Options → Frame Buttons) shows the buttons on top of the windows faded, only on mouseover, or never.  
 - **Key Look:** **Key Style** (keyboard arrow menu, or Options → Keys) draws the keys as keycaps or flat with full-size icons; **Key Opacity** makes the keys on every window see-through.  
+- **In Combat:** Options → When Combat Starts (or the arrow menu → Combat) decides what an open KeyUI does on a pull: close, hide and come back as it was after the fight, or stay open. With hide and come back, a layout edit that the fight interrupts is kept, and KeyUI asks whether to go on with it.  
 - **Chat Commands:** `/keyui options` opens the options, `/keyui controls` the Controls window.  
 
 ---

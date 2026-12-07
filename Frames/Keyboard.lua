@@ -398,6 +398,11 @@ function addon:discard_keyboard_changes()
         addon.keyboard_frame.edit_frame:Hide()
     end
 
+    -- With the edit gone the question about it has nothing left to ask.
+    if not addon:GetEditedDevice() then
+        addon:HideEditResumePrompt()
+    end
+
     if needs_rebuild then
         addon:refresh_layouts()
     end

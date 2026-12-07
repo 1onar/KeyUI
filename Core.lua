@@ -434,10 +434,14 @@ local miniButton = LDB:NewDataObject("KeyUI", {
             if addon.open == true then
                 -- Close is safe in combat via SafeHideFrame (deferred).
                 addon:hide_all_frames()
+            elseif addon.suspension and InCombatLockdown() then
+                -- Hidden for the fight: nothing can be shown or closed now, so the click
+                -- decides whether KeyUI comes back afterwards.
+                addon:SetSuspensionHeld(not addon.suspension.held)
             else
                 -- Opening requires no combat lockdown: Show on frames with
                 -- SecureActionButtonTemplate children is blocked during combat.
-                -- stay_open_in_combat only governs auto-close, not opening.
+                -- The combat mode only governs what an open KeyUI does, not opening.
                 if InCombatLockdown() then
                     print("KeyUI: Cannot open while in combat.")
                 else
@@ -459,8 +463,42 @@ local miniButton = LDB:NewDataObject("KeyUI", {
         -- Add blank line for spacing
         tooltip:AddLine(" ")
 
+        -- The current combat behaviour, always shown so it is readable without opening the
+        -- Combat submenu or Options.
+        local mode = addon:GetCombatMode()
+        local mode_label = mode
+        for _, option in ipairs(addon.COMBAT_MODE_OPTIONS) do
+            if option[1] == mode then
+                mode_label = option[2]
+                break
+            end
+        end
+        tooltip:AddLine("|cffffffffWhen combat starts:|r |cFF00FF00" .. mode_label .. "|r")
+
+        -- Hidden for a fight right now: the live state a Left-Click toggles. Matches the
+        -- OnClick gate (addon.suspension and InCombatLockdown), so the hint is always true.
+        local suspended = addon.suspension and InCombatLockdown()
+        if suspended then
+            if addon.suspension.held then
+                tooltip:AddLine("|cffffffffHidden for combat:|r |cFF00FF00will stay closed afterwards|r")
+            else
+                tooltip:AddLine("|cffffffffHidden for combat:|r |cFF00FF00will reopen afterwards|r")
+            end
+        end
+
+        -- Add blank line for spacing
+        tooltip:AddLine(" ")
+
         -- Add description lines with custom colors
-        tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to toggle addon|r")
+        if suspended then
+            if addon.suspension.held then
+                tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to reopen after combat|r")
+            else
+                tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to keep it closed|r")
+            end
+        else
+            tooltip:AddLine("|cffffffffLeft-Click|r |cFF00FF00to toggle addon|r")
+        end
         tooltip:AddLine("|cffffffffRight-Click|r |cFF00FF00to open options|r")
     end,
 })
@@ -827,6 +865,9 @@ function addon:ApplyProfileSnapshot(snapshot)
 
     self:InitializeSettings()
     keyui_settings.schema_version = addon.SETTINGS_SCHEMA_VERSION or keyui_settings.schema_version
+
+    -- A layout edit does not outlive the layouts it was made on, asked about or not.
+    self:HideEditResumePrompt()
 
     -- No per-device "dirty" flag needed: load() below rebuilds every shown device.
     self:hide_all_frames()
@@ -1359,6 +1400,7 @@ local function hide_resettable_frames(self)
     hide_widget(self.controls_frame)
     hide_widget(self.selection_frame)
     hide_widget(self.keyui_tooltip_frame)
+    hide_widget(self.edit_resume_prompt)
     hide_widget(self.dropdown)
     hide_widget(self.name_input_dialog)
     hide_widget(self.edit_layout_dialog)
@@ -1397,6 +1439,7 @@ local function reset_saved_variables()
 end
 
 local function reset_runtime_flags(self)
+    self.suspension = nil
     clear_key_collection(self.keys_keyboard)
     clear_key_collection(self.keys_mouse)
     clear_key_collection(self.keys_controller)
@@ -1529,6 +1572,7 @@ function addon:ResetAddonSettings()
         Settings.SetValue("KEYUI_FRAME_BUTTONS", keyui_settings.frame_buttons)
         Settings.SetValue("KEYUI_KEY_STYLE", keyui_settings.key_style)
         Settings.SetValue("KEYUI_KEY_OPACITY", math.floor(keyui_settings.key_opacity * 100 + 0.5))
+        Settings.SetValue("KEYUI_COMBAT_MODE", keyui_settings.combat_mode)
         Settings.SetValue("KEYUI_FONT_FACE", keyui_settings.font_face)
         Settings.SetValue("KEYUI_FONT_SIZE", keyui_settings.font_base_size)
     end
@@ -1567,6 +1611,14 @@ end
 
 -- Main function to load the addon.
 function addon:load()
+
+    -- Hidden and due back (addon:Suspend): opening is bringing that back, as it was.
+    if addon.suspension then
+        if not InCombatLockdown() then
+            addon:ResumeNow()
+        end
+        return
+    end
 
     if keyui_settings.show_keyboard == false and keyui_settings.show_mouse == false and keyui_settings.show_controller == false then
         -- Create the selection frame if not already created.
@@ -1617,29 +1669,35 @@ function addon:load()
         -- Initialize the tooltip if not already created.
         addon.keyui_tooltip_frame = addon.keyui_tooltip_frame or addon:create_tooltip()
 
-        -- Load spells and refresh the key bindings.
-        addon:load_spellbook()
-        addon:refresh_layouts()
-        -- set_key draws the base cooldown, usable, count and range itself. The overlays
-        -- below are event-driven only, and KeyUI hears no events while closed.
-        addon:refresh_equipped()
-        addon:refresh_charge_cooldowns()
-        addon:refresh_loc_cooldowns()
-        addon:refresh_flash()
-        addon:refresh_pet_autocast()
-
-        -- No key may take key input while KeyUI is open and locked; it would swallow it.
-        addon:ReleaseKeyCapture()
-
-        -- Enable keypress visualization if setting is on and not in combat
-        if keyui_settings.show_keypress_highlight and not addon.in_combat then
-            addon:enable_keypress_input()
-        end
+        addon:RefreshAfterOpen()
 
         -- Show tutorial if not completed
         if keyui_settings.tutorial_completed ~= true and addon.tutorial_frame1_created ~= true then
             addon:create_tutorial_frame1()
         end
+    end
+end
+
+-- Brings the keys up to date once the frames are on screen: KeyUI heard no events while
+-- it was closed or suspended. Shared by addon:load and addon:ResumeNow.
+function addon:RefreshAfterOpen()
+    -- Load spells and refresh the key bindings.
+    addon:load_spellbook()
+    addon:refresh_layouts()
+    -- set_key draws the base cooldown, usable, count and range itself. The overlays
+    -- below are event-driven only, and KeyUI hears no events while closed.
+    addon:refresh_equipped()
+    addon:refresh_charge_cooldowns()
+    addon:refresh_loc_cooldowns()
+    addon:refresh_flash()
+    addon:refresh_pet_autocast()
+
+    -- No key may take key input while KeyUI is open and locked; it would swallow it.
+    addon:ReleaseKeyCapture()
+
+    -- Enable keypress visualization if setting is on and not in combat
+    if keyui_settings.show_keypress_highlight and not addon.in_combat then
+        addon:enable_keypress_input()
     end
 end
 
@@ -1779,6 +1837,10 @@ function addon:IsRetailActionMutationBlocked()
     return addon.VERSION and addon.VERSION.isModern and is_in_combat_lockdown()
 end
 
+local function frame_shown(frame)
+    return frame ~= nil and frame:IsShown()
+end
+
 -- Hides a frame immediately outside combat, or defers it until PLAYER_REGEN_ENABLED.
 -- Parent frames of SecureActionButtonTemplate buttons cannot be hidden during combat.
 function addon:SafeHideFrame(frame)
@@ -1824,6 +1886,234 @@ function addon:StopAllFrameDrags()
     addon.is_moving = false
 end
 
+-- ============================================================================
+-- Suspend and resume
+-- ============================================================================
+-- Suspended is a third state next to open and closed: KeyUI is off the screen and idle
+-- like a closed one (addon.open is false, so "closed means idle" holds), but it remembers
+-- what was up and comes back by itself after the fight. Combat mode "Hide, then reopen"
+-- (issue #82) is its only user: addon:Suspend at combat start, addon:Resume at its end.
+--
+-- addon.suspension while suspended:
+--   in_combat      the fight KeyUI was hidden for is still going on
+--   devices        the device frames that were shown: { keyboard =, mouse =, controller = };
+--                  nil to go by the settings, as opening does
+--   controls       whether the Controls window was open
+--   held           the player asked for KeyUI to stay away (minimap button during the
+--                  fight, or combat mode switched to Close): no automatic return. The
+--                  next time KeyUI is opened it still comes back as it was.
+--   held_by_mode   the hold came from the mode switch; switching back takes it off
+--   token          counts up whenever a return is scheduled or called off, so that a
+--                  timer from before can tell it is stale
+--
+-- A layout edit that was going on is not part of the snapshot: the moved and removed
+-- keys, the lock and edited flags and the name typed so far all stay in place while the
+-- frames are hidden, because a suspend does not run the discard a close runs. On return
+-- addon:ShowEditResumePrompt asks whether to go on with the edit or to discard it.
+--
+-- Nothing of this is saved: after /reload or a logout KeyUI is simply closed.
+
+-- Seconds between the end of the fight and KeyUI coming back. A second pull
+-- within that time calls the return off, so KeyUI does not flicker between fights.
+local RESUME_DELAY = 1.5
+
+-- The device ("keyboard", "mouse" or "controller") whose layout is being edited: unlocked
+-- in edit mode, or edited and waiting for its name. Nil when no edit is going on.
+function addon:GetEditedDevice()
+    for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
+        if addon[device .. "_locked"] == false or addon["keys_" .. device .. "_edited"] == true then
+            return device
+        end
+    end
+    return nil
+end
+
+-- Takes an open KeyUI off the screen until addon:Resume is called. Returns false when
+-- there is nothing to suspend, or when it is too late to hide anything (combat lockdown
+-- has begun); the caller then closes as before.
+function addon:Suspend()
+    local suspension = addon.suspension
+    if suspension then
+        -- Hidden already and not back yet: this fight keeps it away as well.
+        suspension.in_combat = true
+        suspension.token = suspension.token + 1
+        return true
+    end
+    if not addon.open or is_in_combat_lockdown() then
+        return false
+    end
+
+    suspension = {
+        in_combat = true,
+        devices = {
+            keyboard = frame_shown(addon.keyboard_frame),
+            mouse = frame_shown(addon.mouse_image),
+            controller = frame_shown(addon.controller_frame),
+        },
+        controls = frame_shown(addon.controls_frame),
+        token = 0,
+    }
+    -- Set before anything is hidden: with it, the OnHide hooks of the device frames do
+    -- not take the hide for a close (on_frame_hide), which would discard a layout edit.
+    addon.suspension = suspension
+
+    -- A layout on its way to a name counts as an edit even with no key touched yet (Edit
+    -- Layout, Save, typing a name): otherwise nothing would bring the name dialog back.
+    -- The same while KEYUI_LAYOUT_OVERWRITE asks about that name with the dialog hidden.
+    local tab = addon.active_control_tab
+    local naming = frame_shown(addon.name_input_dialog) or StaticPopup_Visible("KEYUI_LAYOUT_OVERWRITE")
+    if naming and addon["keys_" .. tostring(tab) .. "_edited"] == false then
+        addon["keys_" .. tab .. "_edited"] = true
+    end
+
+    -- PLAYER_REGEN_DISABLED has ended the drags and switched key input off on every key
+    -- by now (StopAllFrameDrags, ReleaseKeyCapture).
+    addon:HideEditResumePrompt()
+    -- Each on its own: any of these may not have been built yet.
+    hide_widget(addon.keyboard_frame)
+    hide_widget(addon.mouse_frame)
+    hide_widget(addon.mouse_image)
+    hide_widget(addon.controller_frame)
+    hide_widget(addon.controls_frame)
+    hide_widget(addon.name_input_dialog)
+    hide_widget(addon.edit_layout_dialog)
+    hide_widget(addon.keyui_tooltip_frame)
+    -- "Replace it?" was asked about a name dialog that is gone now. Hiding the popup runs
+    -- neither of its buttons; the name dialog comes back with the edit.
+    StaticPopup_Hide("KEYUI_LAYOUT_OVERWRITE")
+    addon:disable_keypress_input()
+    addon:set_open(false)
+    return true
+end
+
+-- Brings a suspended KeyUI back as it was. Not in combat lockdown: the device frames
+-- cannot be shown then, and addon:Resume gets there again when the fight is over.
+function addon:ResumeNow()
+    local suspension = addon.suspension
+    if not suspension or is_in_combat_lockdown() then
+        return false
+    end
+    addon.suspension = nil
+
+    local devices = suspension.devices or {
+        keyboard = keyui_settings.show_keyboard == true,
+        mouse = keyui_settings.show_mouse == true,
+        controller = keyui_settings.show_controller == true,
+    }
+    local edited = addon:GetEditedDevice()
+    if edited then
+        -- The edit is on screen with its device, whatever the settings say by now.
+        devices[edited] = true
+        -- Up before the keys are: from here on none of them takes key input, even if
+        -- the pointer is on one when it appears.
+        addon:ShowEditResumePrompt(devices)
+    elseif not (devices.keyboard or devices.mouse or devices.controller) then
+        -- Nothing to bring back; opening decides (the device selection).
+        addon:load()
+        return true
+    end
+
+    addon:set_open(true)
+    addon:show_frames(devices)
+    -- refresh_layouts leaves a device that is unlocked or edited as it is, so the keys of
+    -- a layout edit are still where the player put them.
+    addon:RefreshAfterOpen()
+
+    if edited then
+        return true
+    end
+    if suspension.controls and addon.controls_frame then
+        addon:update_tab_textures()
+        addon.controls_frame:Show()
+        addon:show_controls_button_highlight()
+    end
+    return true
+end
+
+-- The automatic return, once the delay is over. Does nothing while the fight goes on,
+-- while the player holds KeyUI back or during lockdown.
+function addon:TryResume()
+    local suspension = addon.suspension
+    if not suspension or suspension.held or suspension.in_combat or is_in_combat_lockdown() then
+        return
+    end
+    addon:ResumeNow()
+end
+
+-- The fight is over: KeyUI returns after RESUME_DELAY.
+function addon:Resume()
+    local suspension = addon.suspension
+    if not suspension then
+        return
+    end
+    suspension.in_combat = nil
+    if suspension.held then
+        return
+    end
+    suspension.token = suspension.token + 1
+    local token = suspension.token
+    C_Timer.After(RESUME_DELAY, function()
+        if addon.suspension == suspension and suspension.token == token then
+            addon:TryResume()
+        end
+    end)
+end
+
+-- The player's say while KeyUI is hidden for a fight: stay away afterwards (held), or
+-- come back after all.
+function addon:SetSuspensionHeld(held, by_mode)
+    local suspension = addon.suspension
+    if not suspension then
+        return
+    end
+    held = held == true
+    if (suspension.held == true) == held then
+        return
+    end
+    suspension.held = held
+    suspension.held_by_mode = held and by_mode == true or nil
+    suspension.token = suspension.token + 1
+    if held then
+        print("KeyUI: Will stay closed after combat.")
+    else
+        print("KeyUI: Will reopen after combat.")
+        -- The fight may be over already (held during the delay).
+        addon:TryResume()
+    end
+end
+
+-- A close while the question about an interrupted edit is unanswered is no answer: the
+-- edit is kept the way a suspension keeps it, held, and the next time KeyUI is opened
+-- the question is back. `devices` as in addon.suspension.
+function addon:KeepInterruptedEdit()
+    local devices = addon.edit_resume_devices
+    addon:HideEditResumePrompt()
+    addon.suspension = { devices = devices, held = true, token = 0 }
+end
+
+-- Discards the layout edit of whichever device has one, as closing KeyUI does.
+function addon:DiscardLayoutEdits()
+    if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
+        addon:discard_keyboard_changes()
+    end
+    if addon.mouse_locked == false or addon.keys_mouse_edited == true then
+        addon:discard_mouse_changes()
+    end
+    if addon.controller_locked == false or addon.keys_controller_edited == true then
+        addon:discard_controller_changes()
+    end
+end
+
+-- Ends a suspension without a return: KeyUI is closed. A layout edit that was waiting
+-- is discarded, as a close does it.
+function addon:DropSuspension()
+    if not addon.suspension then
+        return
+    end
+    addon.suspension = nil
+    addon:DiscardLayoutEdits()
+end
+
 function addon:WarnRetailActionMutationBlockedOnce()
     if not (addon.VERSION and addon.VERSION.isModern) then
         return
@@ -1837,8 +2127,8 @@ end
 
 -- True during combat lockdown, with one chat line per fight. For the controls that only
 -- work out of combat on every client: moving, scaling or hiding KeyUI's frames (they
--- parent secure buttons) and SetBinding/SaveBindings (#nocombat). With "Stay open in
--- combat" all of them stay reachable during a fight; letting the call through only
+-- parent secure buttons) and SetBinding/SaveBindings (#nocombat). With combat mode "Stay
+-- open" all of them stay reachable during a fight; letting the call through only
 -- earns an ADDON_ACTION_BLOCKED.
 function addon:IsBlockedByCombat()
     if not is_in_combat_lockdown() then
@@ -1948,8 +2238,11 @@ function addon:refresh_layouts()
     finish()
 end
 
--- Update the visibility of keyboard and mouse based on settings, only if addon is open
-function addon:show_frames()
+-- Update the visibility of keyboard and mouse based on settings, only if addon is open.
+-- `devices` (optional): { keyboard =, mouse =, controller = } to show instead of the ones
+-- the settings name -- a resume brings back the frames that were up, and a device closed
+-- with its Close button was not.
+function addon:show_frames(devices)
     if addon.open == false then
         return
     end
@@ -1964,18 +2257,24 @@ function addon:show_frames()
     local controller_frame = addon:get_controller_frame()
     local controller_image = addon:get_controller_image()
 
-    if keyui_settings.show_keyboard == true then
+    devices = devices or {
+        keyboard = keyui_settings.show_keyboard == true,
+        mouse = keyui_settings.show_mouse == true,
+        controller = keyui_settings.show_controller == true,
+    }
+
+    if devices.keyboard then
         addon.is_keyboard_visible = true
         keyboard_frame:Show()
     end
 
-    if keyui_settings.show_mouse == true then
+    if devices.mouse then
         addon.is_mouse_visible = true
         mouse_image:Show()
         mouse_frame:Show()
     end
 
-    if keyui_settings.show_controller == true then
+    if devices.controller then
         addon.is_controller_visible = true
         controller_frame:Show()
         if controller_image then
@@ -2161,7 +2460,7 @@ function addon:UpdateAllToggleVisuals()
         if frame then
             update_visual(frame.background_button, frame._bg_setting and keyui_settings[frame._bg_setting], frame)
             update_visual(frame.esc_button, keyui_settings.close_on_esc, frame)
-            update_visual(frame.combat_button, keyui_settings.stay_open_in_combat, frame)
+            update_visual(frame.combat_button, addon:GetCombatMode() == "stay", frame)
             update_visual(frame.lock_button, keyui_settings.position_locked, frame)
             update_visual(frame.ghost_button, keyui_settings.click_through, frame)
         end
@@ -2233,7 +2532,7 @@ function addon:SetupButtonFade(frame)
         if name == "close_button" and frame == addon.mouse_image then return 1 end
         if name == "background_button" and frame._bg_setting and keyui_settings[frame._bg_setting] then return 1 end
         if name == "esc_button" and keyui_settings.close_on_esc then return 1 end
-        if name == "combat_button" and keyui_settings.stay_open_in_combat then return 1 end
+        if name == "combat_button" and addon:GetCombatMode() == "stay" then return 1 end
         if name == "lock_button" and keyui_settings.position_locked then return 1 end
         if name == "ghost_button" and keyui_settings.click_through then return 1 end
         if name == "controls_button" and addon.controls_frame and addon.controls_frame:IsVisible() then return 1 end
@@ -2582,6 +2881,37 @@ function addon:ApplyKeyOpacity()
     end
 end
 
+-- The combat modes as { value, label, description }, in menu order. The Combat submenu of
+-- the arrow menus and the Options dropdown are both built from this list.
+addon.COMBAT_MODE_OPTIONS = {
+    { "close", "Close", "KeyUI closes when combat starts" },
+    { "hide", "Hide, then reopen", "KeyUI hides when combat starts and comes back as it was after the fight" },
+    { "stay", "Stay open", "KeyUI stays open during combat" },
+}
+
+function addon:GetCombatMode()
+    local mode = keyui_settings.combat_mode
+    return addon.COMBAT_MODES[mode] and mode or "close"
+end
+
+-- The one place the combat mode is changed from: the Combat submenu and Options.
+function addon:SetCombatMode(mode)
+    if not addon.COMBAT_MODES[mode] then
+        return
+    end
+    keyui_settings.combat_mode = mode
+    -- Switched to Close while hidden for a fight (or not back yet after it): no return.
+    -- Switched away from Close again: that hold is off, one from the minimap button
+    -- stays. Nothing can be shown before the fight ends, so Stay open waits until then.
+    local suspension = addon.suspension
+    if suspension and mode == "close" then
+        addon:SetSuspensionHeld(true, true)
+    elseif suspension and suspension.held_by_mode then
+        addon:SetSuspensionHeld(false)
+    end
+    addon:UpdateAllToggleVisuals()
+end
+
 -- Builds the entries of a device frame's arrow-up menu: Background (plus Fill Gaps on the
 -- keyboard), ESC, Combat, Lock, Ghost, the Key Style submenu (keyboard only) and the
 -- Buttons submenu.
@@ -2620,12 +2950,15 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
             addon:UpdateAllToggleVisuals()
         end), "ESC", "Close windows with the ESC key")
 
-    add_tooltip(rootDescription:CreateCheckbox("Combat",
-        function() return keyui_settings.stay_open_in_combat end,
-        function()
-            keyui_settings.stay_open_in_combat = not keyui_settings.stay_open_in_combat
-            addon:UpdateAllToggleVisuals()
-        end), "Combat", "Stay open during combat")
+    local combat = rootDescription:CreateButton("Combat")
+    add_tooltip(combat, "Combat", "What KeyUI does when combat starts while it is open")
+    for _, option in ipairs(addon.COMBAT_MODE_OPTIONS) do
+        local value, label, description = option[1], option[2], option[3]
+        add_tooltip(combat:CreateRadio(label,
+            function() return addon:GetCombatMode() == value end,
+            function() addon:SetCombatMode(value) end,
+            value), label, description)
+    end
 
     add_tooltip(rootDescription:CreateCheckbox("Lock",
         function() return keyui_settings.position_locked end,
@@ -2701,6 +3034,15 @@ end
 
 -- Hides all UI elements when the addon is closed
 function addon:hide_all_frames()
+    -- Closing a KeyUI that was hidden and due back: it stays away.
+    addon:DropSuspension()
+    -- Closed with the question about an interrupted edit unanswered. Settled here and
+    -- not only in on_frame_hide: in combat the hides below are queued, and the question
+    -- must not stay up over a KeyUI that counts as closed.
+    if addon:IsEditResumePending() then
+        addon:KeepInterruptedEdit()
+    end
+
     -- The fields, not the get_* getters: those would build a device's frames only to hide
     -- them, e.g. on a profile import before KeyUI was ever opened. SafeHideFrame skips nil.
     addon:SafeHideFrame(addon.keyboard_frame)
@@ -2732,34 +3074,30 @@ function addon:hide_all_frames()
     addon:set_open(false)
 end
 
--- A device is open while its frame is shown. Its show_* setting says nothing about that:
--- the Options checkboxes and the device selection write the setting without hiding the
--- frame. Going by the setting marked KeyUI closed with a device still on screen -- no
--- events, frozen keys, and combat start left it up, since only an open KeyUI is closed.
-local function device_frame_shown(frame)
-    return frame ~= nil and frame:IsShown()
-end
-
+-- A device is open while its frame is shown (frame_shown). Its show_* setting says
+-- nothing about that: the Options checkboxes and the device selection write the setting
+-- without hiding the frame. Going by the setting marked KeyUI closed with a device still
+-- on screen -- no events, frozen keys, and combat start left it up, since only an open
+-- KeyUI is closed.
 local function on_frame_hide(self)
-    if not device_frame_shown(addon.keyboard_frame) and not device_frame_shown(addon.mouse_image)
-        and not device_frame_shown(addon.controller_frame) then
+    -- Hidden to come back (addon:Suspend): not a close, and a layout edit is kept.
+    if addon.suspension then
+        return
+    end
+    if not frame_shown(addon.keyboard_frame) and not frame_shown(addon.mouse_image)
+        and not frame_shown(addon.controller_frame) then
         addon:set_open(false)
 
-        -- Discard Keyboard Editor Changes when closing
-        if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
-            addon:discard_keyboard_changes()
+        -- Closed with the question about an interrupted edit still unanswered (ESC is
+        -- a reflex after a fight): that is no answer. The edit is kept as it is for a
+        -- suspension, and the next time KeyUI is opened the question is back.
+        if addon:IsEditResumePending() then
+            addon:KeepInterruptedEdit()
+            return
         end
 
-        -- Discard Mouse Editor Changes when closing
-        if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-            -- Discard any Editor Changes
-            addon:discard_mouse_changes()
-        end
-
-        -- Discard Controller Editor Changes when closing
-        if addon.controller_locked == false or addon.keys_controller_edited == true then
-            addon:discard_controller_changes()
-        end
+        -- Discard the editor changes of every device when closing
+        addon:DiscardLayoutEdits()
     end
 end
 
@@ -5637,6 +5975,10 @@ function addon:handle_drag_or_size(frame, button)
     if addon:IsBlockedByCombat() then
         return
     end
+    -- An edit that combat interrupted goes on once the player has said so.
+    if addon:IsEditResumePending() then
+        return
+    end
 
     if button == "LeftButton" and IsShiftKeyDown() then
         frame:Hide()
@@ -5660,7 +6002,7 @@ end
 
 -- Binds `command` to `key` (nil unbinds) and saves the binding set. SetBinding is
 -- #nocombat on every client, so in combat lockdown nothing is changed and false comes
--- back. The menus below are reachable in combat with "Stay open in combat" on.
+-- back. The menus below are reachable in combat with combat mode "Stay open".
 local function set_binding_and_save(key, command)
     if addon:IsBlockedByCombat() then
         return false
@@ -6188,7 +6530,8 @@ do
 end
 
 -- Events KeyUI needs whether or not it is open: start-up, integrations loading, combat
--- transitions (deferred hides, ESC handling, the secure attribute sync) and binding
+-- transitions (deferred hides, ESC handling, the secure attribute sync, hiding for the
+-- fight and coming back) and binding
 -- changes (the binding info cache must never go stale, open or not).
 local permanent_events = {
     "PLAYER_LOGIN",
@@ -6202,7 +6545,7 @@ local permanent_events = {
 
 -- Events that only matter for keys on screen. They are registered while KeyUI is open
 -- and dropped while it is closed -- by default that includes every fight, since KeyUI
--- closes when combat starts -- so a closed KeyUI costs nothing per event.
+-- closes or hides when combat starts -- so a closed KeyUI costs nothing per event.
 -- `unit` entries go through RegisterUnitEvent.
 local open_only_events = {
     { "UPDATE_BONUS_ACTIONBAR" },
@@ -6385,6 +6728,14 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
                 addon:enable_keypress_input()
             end
         end
+        if addon.suspension then
+            if addon.suspension.held and not addon:GetEditedDevice() then
+                -- Held back and nothing to keep: that is a closed KeyUI.
+                addon:DropSuspension()
+            else
+                addon:Resume()
+            end
+        end
         return
     end
 
@@ -6401,14 +6752,23 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         addon:ReleaseKeyCapture()
         -- Nor can a drag be ended once lockdown has begun.
         addon:StopAllFrameDrags()
-        if addon.open and not keyui_settings.stay_open_in_combat then
-            addon:hide_all_frames()
-        elseif addon.open then
-            -- Lockdown begins once this event has been handled (hide_all_frames above
-            -- relies on that as well), so this is the last moment to write anything
-            -- still pending. SyncSecureAttributes checks InCombatLockdown itself.
+        local combat_mode = addon:GetCombatMode()
+        if addon.suspension then
+            -- Hidden already and not back yet (the delay after the last fight): this
+            -- fight keeps it away as well.
+            addon:Suspend()
+        elseif addon.open and combat_mode == "stay" then
+            -- Lockdown begins once this event has been handled (the hides below rely on
+            -- that as well), so this is the last moment to write anything still
+            -- pending. SyncSecureAttributes checks InCombatLockdown itself.
             addon:SyncSecureAttributes()
             addon:refresh_assist_overlays()
+        elseif addon.open then
+            -- "hide" takes KeyUI off the screen until PLAYER_REGEN_ENABLED resumes it.
+            -- When that cannot be done any more it closes, like "close".
+            if not (combat_mode == "hide" and addon:Suspend()) then
+                addon:hide_all_frames()
+            end
         end
         return
     end
@@ -6632,6 +6992,14 @@ function addon:BuildDiagnosticReport()
             keyui_settings.layout_current_controller),
     }
 
+    -- Only while suspended, so the report of an open or closed KeyUI reads as before.
+    local suspension = addon.suspension
+    if suspension then
+        table.insert(parts, 3, ("suspended=%s held=%s edit=%s"):format(
+            suspension.in_combat and "combat" or "-", tostring(suspension.held == true),
+            tostring(addon:GetEditedDevice())))
+    end
+
     local report = table.concat(parts, " | ")
     if #report > MAX_REPORT_LENGTH then
         report = report:sub(1, MAX_REPORT_LENGTH) .. " ...(cut)"
@@ -6680,7 +7048,14 @@ function addon:ToggleControlsFromCommand()
             print("KeyUI: Cannot open while in combat.")
             return
         end
+        -- Hidden and due back: load() brings KeyUI back as it was, the Controls window
+        -- included if it was open. Toggling it on top of that would close it again, or
+        -- discard a layout edit that is waiting for its answer.
+        local resumed = addon.suspension ~= nil
         addon:load()
+        if resumed then
+            return
+        end
     end
 
     local devices = {
@@ -6711,10 +7086,24 @@ local function print_keyui_command_help()
     print("KeyUI: /keyui report")
 end
 
+-- /keyui, /keyui open, /keyui toggle. Hidden for a fight, KeyUI cannot be shown now; the
+-- command asks for it back afterwards, also when the minimap button had called that off.
+local function open_from_command()
+    if addon.suspension and InCombatLockdown() then
+        if addon.suspension.held then
+            addon:SetSuspensionHeld(false)
+        else
+            print("KeyUI: Will reopen after combat.")
+        end
+        return
+    end
+    addon:load()
+end
+
 SlashCmdList["KeyUI"] = function(msg)
     local trimmed = type(msg) == "string" and msg:match("^%s*(.-)%s*$") or ""
     if trimmed == "" then
-        addon:load()
+        open_from_command()
         return
     end
 
@@ -6728,7 +7117,7 @@ SlashCmdList["KeyUI"] = function(msg)
     end
 
     if command == "open" or command == "toggle" then
-        addon:load()
+        open_from_command()
         return
     end
 

@@ -1227,6 +1227,135 @@ function addon:create_edit_layout_dialog()
     addon.edit_layout_dialog = dialog_frame
 end
 
+-- ============================================================================
+-- Edit resume prompt
+-- ============================================================================
+-- Shown when KeyUI comes back from a suspension (addon:ResumeNow in Core.lua) with a
+-- layout edit still going on: the moved and removed keys are back on screen as the
+-- player left them, and this asks whether to go on or to discard them.
+--
+-- KeyUI's own frame, not a StaticPopup: the client calls a StaticPopup's OnCancel for
+-- ESC, for a timeout and when another popup takes its place, so "Discard" could happen
+-- without a click. Here nothing is discarded unless the Discard button is clicked; the
+-- frame is not in UISpecialFrames, and ESC leaves it alone.
+--
+-- While it is up the keys take no key input and cannot be dragged
+-- (addon:IsEditResumePending), although their device is still unlocked.
+
+function addon:IsEditResumePending()
+    return addon.edit_resume_prompt ~= nil and addon.edit_resume_prompt:IsShown()
+end
+
+function addon:HideEditResumePrompt()
+    if addon.edit_resume_prompt then
+        addon.edit_resume_prompt:Hide()
+    end
+end
+
+-- "Resume Editing": back to where the edit was -- the Edit Layout dialog while the device
+-- is unlocked, the name dialog (with the name typed so far) once Save had been clicked.
+local function resume_layout_edit()
+    addon:HideEditResumePrompt()
+    local device = addon:GetEditedDevice()
+    -- Nothing to go back to with KeyUI closed: the dialogs work on the keys on screen.
+    if not device or not addon.open then
+        return
+    end
+    addon.active_control_tab = device
+
+    if addon[device .. "_locked"] == false then
+        if not addon.edit_layout_dialog then
+            addon:create_edit_layout_dialog()
+        end
+        addon.edit_layout_dialog:Show()
+    else
+        if not addon.name_input_dialog then
+            addon:create_name_input_dialog()
+        end
+        -- The dialog empties its input box whenever it is shown.
+        local input_box = addon.name_input_dialog.input_box
+        local name = input_box:GetText()
+        addon.name_input_dialog:Show()
+        input_box:SetText(name or "")
+    end
+end
+
+-- "Discard": as Cancel in the Edit Layout dialog, for whichever device was being edited.
+local function discard_layout_edit()
+    addon:HideEditResumePrompt()
+    addon:DiscardLayoutEdits()
+    if addon.open and addon.controls_frame then
+        addon.controls_frame:Show()
+        addon:show_controls_button_highlight()
+    end
+end
+
+-- `devices`: the device frames KeyUI comes back with ({ keyboard =, mouse =, controller = }),
+-- remembered in case it is closed again before the question is answered.
+function addon:ShowEditResumePrompt(devices)
+    addon.edit_resume_devices = devices
+    local prompt = addon.edit_resume_prompt
+    if not prompt then
+        prompt = CreateFrame("Frame", "keyui_edit_resume_frame", UIParent, "BackdropTemplate")
+        prompt:SetSize(380, 150)
+        prompt:SetPoint("TOP", UIParent, "TOP", 0, -50)
+        prompt:SetFrameStrata("DIALOG")
+        prompt:EnableMouse(true)
+        prompt:SetScript("OnMouseDown", function(self) self:StartMoving() end)
+        prompt:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
+        prompt:SetMovable(true)
+        prompt:SetClampedToScreen(true)
+
+        prompt:SetBackdrop({
+            bgFile = "Interface/Tooltips/UI-Tooltip-Background",
+            edgeFile = "Interface\\AddOns\\KeyUI\\Media\\Edge\\frame_edge",
+            tile = true,
+            tileSize = 8,
+            edgeSize = 14,
+            insets = { left = 4, right = 4, top = 4, bottom = 4 }
+        })
+        prompt:SetBackdropColor(0.08, 0.08, 0.08, 1)
+
+        prompt.title = prompt:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        prompt.title:SetPoint("TOP", prompt, "TOP", 0, -10)
+        prompt.title:SetFont(addon:GetFont(), addon:GetFontSize(1.375))
+        addon:RegisterFontString(prompt.title, 1.375)
+        prompt.title:SetTextColor(1, 1, 1)
+        prompt.title:SetText("Layout Edit Interrupted")
+
+        prompt.instruction = prompt:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        prompt.instruction:SetPoint("TOP", prompt.title, "BOTTOM", 0, -14)
+        prompt.instruction:SetWidth(340)
+        prompt.instruction:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
+        addon:RegisterFontString(prompt.instruction, 1.0)
+        prompt.instruction:SetTextColor(1, 1, 1)
+        prompt.instruction:SetText("KeyUI was hidden while you were editing a layout. Your changes are still here.")
+
+        local button_width = prompt:GetWidth() / 2 - 30
+
+        prompt.resume_button = addon:CreateStyledButton(prompt, {
+            width = button_width,
+            height = 30,
+            label = "Resume Editing",
+            textureHeight = 46,
+            point = { "BOTTOMRIGHT", prompt, "BOTTOM", -10, 20 },
+        })
+        prompt.resume_button:SetScript("OnClick", resume_layout_edit)
+
+        prompt.discard_button = addon:CreateStyledButton(prompt, {
+            width = button_width,
+            height = 30,
+            label = "Discard",
+            textureHeight = 46,
+            point = { "BOTTOMLEFT", prompt, "BOTTOM", 10, 20 },
+        })
+        prompt.discard_button:SetScript("OnClick", discard_layout_edit)
+
+        addon.edit_resume_prompt = prompt
+    end
+    prompt:Show()
+end
+
 -- Helper function to toggle visibility of tab button textures
 function addon:toggle_control_tab_button(button, showInactive)
     if not has_tab_textures(button) then

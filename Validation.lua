@@ -50,6 +50,14 @@ addon.KEY_STYLES = {
     flat = true,
 }
 
+-- What an open KeyUI does when combat starts: close, hide and come back by itself after
+-- the fight ("hide"), or stay where it is.
+addon.COMBAT_MODES = {
+    close = true,
+    hide = true,
+    stay = true,
+}
+
 local function normalize_bool(settings, key, default)
     if settings[key] == nil then
         settings[key] = default
@@ -104,7 +112,6 @@ function addon:NormalizeSettingTypes(settings)
     normalize_bool(settings, "fill_keyboard_gaps", false)
     normalize_bool(settings, "show_mouse_graphic", true)
     normalize_bool(settings, "show_controller_background", true)
-    normalize_bool(settings, "stay_open_in_combat", false)
     normalize_bool(settings, "show_pushed_texture", true)
     normalize_bool(settings, "close_on_esc", true)
     normalize_bool(settings, "show_empty_binds", false)
@@ -138,6 +145,10 @@ function addon:NormalizeSettingTypes(settings)
 
     if not addon.KEY_STYLES[settings.key_style] then
         settings.key_style = "keycap"
+    end
+
+    if not addon.COMBAT_MODES[settings.combat_mode] then
+        settings.combat_mode = "close"
     end
 
     normalize_table(settings, "keyboard_position")

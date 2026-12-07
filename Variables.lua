@@ -22,6 +22,14 @@ function addon:InitializeGeneralSettings()
         keyui_settings.prevent_esc_close = nil
     end
 
+    -- "Stay open in combat" became one of three combat modes. The old key decides
+    -- whenever it is there, not only while combat_mode is unset: an imported profile has
+    -- been through NormalizeSettingTypes by now, which gave it a combat_mode already.
+    if keyui_settings.stay_open_in_combat ~= nil then
+        keyui_settings.combat_mode = keyui_settings.stay_open_in_combat == true and "stay" or "close"
+        keyui_settings.stay_open_in_combat = nil
+    end
+
     set_if_nil("show_keyboard", false)
     set_if_nil("show_mouse", false)
     set_if_nil("show_controller", false)
@@ -29,7 +37,7 @@ function addon:InitializeGeneralSettings()
     set_if_nil("fill_keyboard_gaps", false)
     set_if_nil("show_mouse_graphic", true)
     set_if_nil("show_controller_background", true)
-    set_if_nil("stay_open_in_combat", false)
+    set_if_nil("combat_mode", "close")
     set_if_nil("show_pushed_texture", true)
     set_if_nil("close_on_esc", true)
     set_if_nil("keyboard_position", {})
@@ -109,6 +117,8 @@ addon.controller_system = nil
 
 addon.open = false
 addon.in_combat = false
+-- Set while KeyUI is hidden and due to come back (addon:Suspend in Core.lua).
+addon.suspension = nil
 addon.retail_action_block_warned_this_combat = false
 
 -- Numbers, not tables: addon:get_action_button_slot compares both against numbers

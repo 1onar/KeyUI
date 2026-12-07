@@ -205,7 +205,9 @@ function addon:SetKeyCaptureEnabled(button, enabled)
     if not button or InCombatLockdown() then
         return
     end
-    enabled = enabled == true
+    -- An edit that combat interrupted takes no key input until the player has chosen to
+    -- go on with it (addon:ShowEditResumePrompt): KeyUI came back without being asked.
+    enabled = enabled == true and not addon:IsEditResumePending()
     button:EnableKeyboard(enabled)
     button:EnableMouseWheel(enabled)
     button:EnableGamePadButton(enabled)
