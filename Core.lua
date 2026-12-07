@@ -1797,6 +1797,33 @@ function addon:SafeHideFrame(frame)
     end
 end
 
+-- Drags of a device frame, or of a key in edit mode, that are still going on. Both are
+-- frames the client protects in combat: once lockdown has begun StopMovingOrSizing is
+-- refused (ADDON_ACTION_BLOCKED when the button is released), so a drag that is still
+-- going on when combat starts is ended from PLAYER_REGEN_DISABLED, while that is allowed.
+local dragged_frames = {}
+
+function addon:StartFrameDrag(frame)
+    frame:StartMoving()
+    dragged_frames[frame] = true
+end
+
+-- Ends the drag of `frame`, if it is still going on.
+function addon:StopFrameDrag(frame)
+    if dragged_frames[frame] then
+        dragged_frames[frame] = nil
+        frame:StopMovingOrSizing()
+    end
+end
+
+function addon:StopAllFrameDrags()
+    for frame in pairs(dragged_frames) do
+        frame:StopMovingOrSizing()
+    end
+    wipe(dragged_frames)
+    addon.is_moving = false
+end
+
 function addon:WarnRetailActionMutationBlockedOnce()
     if not (addon.VERSION and addon.VERSION.isModern) then
         return
@@ -2705,8 +2732,17 @@ function addon:hide_all_frames()
     addon:set_open(false)
 end
 
+-- A device is open while its frame is shown. Its show_* setting says nothing about that:
+-- the Options checkboxes and the device selection write the setting without hiding the
+-- frame. Going by the setting marked KeyUI closed with a device still on screen -- no
+-- events, frozen keys, and combat start left it up, since only an open KeyUI is closed.
+local function device_frame_shown(frame)
+    return frame ~= nil and frame:IsShown()
+end
+
 local function on_frame_hide(self)
-    if (addon.is_keyboard_visible == false or keyui_settings.show_keyboard == false) and (addon.is_mouse_visible == false or keyui_settings.show_mouse == false) and (addon.is_controller_visible == false or keyui_settings.show_controller == false) then
+    if not device_frame_shown(addon.keyboard_frame) and not device_frame_shown(addon.mouse_image)
+        and not device_frame_shown(addon.controller_frame) then
         addon:set_open(false)
 
         -- Discard Keyboard Editor Changes when closing
@@ -5605,14 +5641,15 @@ function addon:handle_drag_or_size(frame, button)
     if button == "LeftButton" and IsShiftKeyDown() then
         frame:Hide()
     elseif button == "LeftButton" then
-        frame:StartMoving()
+        addon:StartFrameDrag(frame)
         addon.is_moving = true -- Add a flag to indicate the frame is being moved
     end
 end
 
 function addon:handle_release(frame, button)
     if button == "LeftButton" and addon.is_moving then
-        frame:StopMovingOrSizing()
+        -- Nothing left to stop when combat began during the drag (StopAllFrameDrags).
+        addon:StopFrameDrag(frame)
         addon.is_moving = false -- Reset the flag when the movement is stopped
     end
 end
@@ -6362,6 +6399,8 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         -- off once lockdown has begun. Switch every key off while that is still allowed
         -- (addon.in_combat is already set, so the hovered key is not spared).
         addon:ReleaseKeyCapture()
+        -- Nor can a drag be ended once lockdown has begun.
+        addon:StopAllFrameDrags()
         if addon.open and not keyui_settings.stay_open_in_combat then
             addon:hide_all_frames()
         elseif addon.open then

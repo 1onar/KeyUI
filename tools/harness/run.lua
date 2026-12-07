@@ -277,6 +277,15 @@ local function toggle_minimap()
     H.ldb.OnClick(nil, "LeftButton")
 end
 
+-- The device frames on screen, by name ("" when there are none).
+local function shown_devices()
+    local shown = {}
+    for _, field in ipairs({ "keyboard_frame", "mouse_image", "mouse_frame", "controller_frame" }) do
+        if addon[field] and addon[field]:IsShown() then shown[#shown + 1] = field end
+    end
+    return table.concat(shown, " ")
+end
+
 ---------------------------------------------------------------------------
 -- The session
 ---------------------------------------------------------------------------
@@ -449,6 +458,10 @@ end)
 step("27 combat closes KeyUI", function()
     keyui_settings.stay_open_in_combat = false
     H.enter_combat()
+    if addon.open or shown_devices() ~= "" then
+        problem(("27 combat closes KeyUI: open=%s, on screen: %s"):format(
+            tostring(addon.open), shown_devices()))
+    end
     S.page = 2
     H.fire("ACTIONBAR_PAGE_CHANGED")
     S.actions[7] = spell_action(11, 135858)
@@ -1250,6 +1263,59 @@ step("41j plain bindings again", function()
     H.fire("SPELLS_CHANGED")
     S.modified_clicks.MOUSEOVERCAST = nil
     H.fire("UPDATE_BINDINGS")
+end)
+
+---------------------------------------------------------------------------
+-- Open and closed have to follow what is on screen.
+---------------------------------------------------------------------------
+
+-- The Options checkboxes write show_* and leave the frame where it is. Closing the other
+-- devices then used to mark KeyUI closed with that frame still up: it heard no events,
+-- and combat start did not hide it.
+step("42a a device unticked in Options, the others closed", function()
+    if not addon.open then toggle_minimap() end
+    keyui_settings.show_mouse = false
+    addon.keyboard_frame.close_button:Click()
+    addon.controller_frame.close_button:Click()
+end)
+if not addon.open then
+    problem("42a a device unticked in Options: KeyUI counts as closed with " .. shown_devices() .. " on screen")
+end
+step("42b combat closes what is left", function()
+    H.enter_combat()
+    if addon.open or shown_devices() ~= "" then
+        problem(("42b combat closes what is left: open=%s, on screen: %s"):format(
+            tostring(addon.open), shown_devices()))
+    end
+    H.leave_combat()
+    keyui_settings.show_mouse = true
+end, { oracle = false })
+step("42c reopened", function()
+    if not addon.open then toggle_minimap() end
+end)
+
+-- A device frame or a key (edit mode) that is being dragged when combat starts: the
+-- client refuses StopMovingOrSizing once lockdown has begun, so releasing the button
+-- during the fight used to be an ADDON_ACTION_BLOCKED, or left the frame on the pointer.
+step("43 drags in progress when combat starts", function()
+    local key
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then key = button break end
+    end
+    keyui_settings.stay_open_in_combat = true
+    addon:handle_drag_or_size(key, "LeftButton")
+    H.run_script(addon.controller_frame, "OnMouseDown", "LeftButton")
+    if not (key._moving and addon.controller_frame._moving) then
+        problem("43 drags in progress: the drags did not start")
+    end
+    H.enter_combat()
+    if key._moving or addon.controller_frame._moving then
+        problem("43 drags in progress: still dragging after combat started")
+    end
+    addon:handle_release(key, "LeftButton")
+    H.run_script(addon.controller_frame, "OnMouseUp", "LeftButton")
+    H.leave_combat()
+    keyui_settings.stay_open_in_combat = false
 end)
 
 if mode == "dump" then

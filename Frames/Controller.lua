@@ -67,13 +67,12 @@ function addon:create_controller_frame()
     -- Not in combat: the frame parents secure buttons, as in Keyboard.lua and Mouse.lua.
     controller_frame:SetScript("OnMouseDown", function(self)
         if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StartMoving()
+            addon:StartFrameDrag(self)
         end
     end)
     controller_frame:SetScript("OnMouseUp", function(self)
-        if not keyui_settings.position_locked and not InCombatLockdown() then
-            self:StopMovingOrSizing()
-        end
+        -- A drag that combat interrupted was ended when the fight began.
+        addon:StopFrameDrag(self)
     end)
     controller_frame:SetMovable(true)
     controller_frame:SetClampedToScreen(true)
