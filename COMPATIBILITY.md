@@ -19,12 +19,12 @@ Its build number only looks like Classic. Code that follows the *client* therefo
 ### Local API Snapshots Used for Compatibility Validation
 
 `API/` (gitignored) holds one Blizzard UI source snapshot per client, used as source-of-truth
-during compatibility audits. Last refreshed 2026-12-06:
+during compatibility audits. Last refreshed 2026-12-18:
 
 | Folder | Client | Build | `_resources` build |
 |---|---|---|---|
-| `API/retail` | Retail | 12.1.7.71319 | 12.1.7 (71263) |
-| `API/forever` | Forever | 1.60.1.71309 | 1.60.1 (71139) |
+| `API/retail` | Retail | 12.1.7.71535 | 12.1.7 (71263) |
+| `API/forever` | Forever | 1.60.1.71542 | 1.60.1 (71139) |
 | `API/mists` | MoP Classic | 5.5.4.71317 | 5.5.4 (69155) |
 | `API/anniversary` | Anniversary | 2.5.6.71321 | 2.5.6 (68575) |
 | `API/classic_era` | Classic Era | 1.15.9.71313 | 1.15.9 (69109) |
@@ -427,8 +427,9 @@ The stand-in models visibility (`IsShown` vs `IsVisible`, `OnShow`/`OnHide` thro
 ancestors), protected frames in combat (including `StartMoving`, `SetBinding` and
 `SaveBindings`), override bindings (also protected), the `GetAttribute(prefix, name, suffix)`
 lookup with the `-<button>` suffix of named CLICK buttons, secure click resolution,
-pooled popups (inherited letter limit, formatted text) and the Gamepad atlases missing on
-Anniversary and Classic Era. The session also uses the Controls window during combat,
+pooled popups (inherited letter limit, formatted text), the Gamepad atlases missing on
+Anniversary and Classic Era, and menu entry texts (a table or other non-string where the
+client's `SetTextToFit` expects text is a failure, issue #86). The session also uses the Controls window during combat,
 pins Shift with its checkbox and opens Edit Layout, exports a profile, deletes a layout
 named with a `%`, saves a layout on each device (a key showing a movement arrow keeps its
 full icon size), tries the built-in layout names, reopens a
@@ -437,7 +438,9 @@ custom layout that shares a built-in name as after `/reload`, saves over custom 
 an arrow's shrunken icon size, turns Fill Gaps on (with a key
 deleted and the keys rebuilt), steps through the three Frame Buttons modes (with the
 pointer on the keyboard, in its arrow menu and away), uses `/keyui controls` and
-`/keyui options`, also in combat, and switches Key Style and Key Opacity (from the arrow
+`/keyui options`, also in combat, lists interface bindings in the right-click menu (a
+Blizzard category with its global string, `ADDONS`, and an addon category named after its
+own global frame), and switches Key Style and Key Opacity (from the arrow
 menu, on a bigger layout and in combat, where the style waits for the fight to end), and
 turns Mouseover Cast on and off for keys bound straight to a spell (with a modifier key, a
 binding changed in combat, a spell learned while KeyUI is closed). It
