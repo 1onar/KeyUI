@@ -6263,6 +6263,18 @@ function addon:InvalidateInterfaceBindings()
     interface_bindings = nil
 end
 
+-- The menu label for a binding or category name: the global string the name points to, or
+-- the name itself. Blizzard's categories name a global string (BINDING_HEADER_MOVEMENT), but
+-- an addon may name its category anything, its own global table included; a table as menu
+-- text makes Blizzard's menu warn "bad argument #1 to 'SetTextToFit'" (issue #86).
+local function global_label(global_name, fallback)
+    local label = _G[global_name]
+    if type(label) == "string" and label ~= "" then
+        return label
+    end
+    return fallback
+end
+
 local function enumerate_interface_bindings()
     if interface_bindings then
         return interface_bindings
@@ -6270,6 +6282,7 @@ local function enumerate_interface_bindings()
 
     local categories = {}       -- { [categoryKey] = { {command, readableName}, ... } }
     local category_order = {}   -- preserve WoW's category order
+    local category_labels = {}  -- { [categoryKey] = menu label }
 
     for i = 1, GetNumBindings() do
         local command, category = GetBinding(i)
@@ -6279,13 +6292,14 @@ local function enumerate_interface_bindings()
             if not categories[category] then
                 categories[category] = {}
                 table.insert(category_order, category)
+                category_labels[category] = global_label(category, category)
             end
-            local readable = _G["BINDING_NAME_" .. command] or command
+            local readable = global_label("BINDING_NAME_" .. command, command)
             table.insert(categories[category], { command, readable })
         end
     end
 
-    interface_bindings = { categories = categories, order = category_order }
+    interface_bindings = { categories = categories, order = category_order, labels = category_labels }
     return interface_bindings
 end
 
@@ -6294,8 +6308,7 @@ local function build_interface_bindings_submenu(parentMenu)
     local enumerated = enumerate_interface_bindings()
 
     for _, category in ipairs(enumerated.order) do
-        local categoryName = _G[category] or category
-        local categoryMenu = parentMenu:CreateButton(categoryName)
+        local categoryMenu = parentMenu:CreateButton(enumerated.labels[category])
 
         for _, binding in ipairs(enumerated.categories[category]) do
             local binding_name = binding[1]
