@@ -74,6 +74,7 @@ local stand_in = {
     -- through _G[...]; the stand-in sets them like the client does.
     "tremove", "format", "strsplit", "strtrim", "WorldFrame", "IsModifiedClick", "IsSpellKnown",
     "SPELLS", "UNBIND", "INTERFACE_LABEL", "ToggleAutoCastPetAction",
+    "BINDING_HEADER_MOVEMENT", "BINDING_NAME_MOVEFORWARD", "ADDONS",
 }
 for _, list in ipairs({ wow.globals, wow.deprecated, libraries }) do
     for _, name in ipairs(list) do

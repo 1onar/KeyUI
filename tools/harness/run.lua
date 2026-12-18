@@ -79,6 +79,15 @@ S.spells = {
     ["Arcane Shot"] = { id = 3044, texture = nil },   -- icon not loaded yet
 }
 S.macros = { Heal = 135907 }
+-- The interface bindings the right-click menu lists. Blizzard's categories name a global
+-- string (BINDING_HEADER_MOVEMENT); an addon may name its category anything, here after
+-- its own global frame, so _G[category] is a table (issue #86).
+CreateFrame("Frame", "HarnessBindAddon", UIParent)
+S.binding_list = {
+    { "MOVEFORWARD", "BINDING_HEADER_MOVEMENT" },
+    { "HARNESSBINDADDON_TOGGLE", "HarnessBindAddon" },
+    { "HARNESSBINDADDON_OPTIONS", "ADDONS" },
+}
 
 local function spell_action(id, texture) return { kind = "spell", id = id, texture = texture } end
 S.actions = {
@@ -504,15 +513,33 @@ end)
 -- Right-click on a key: the assignment menu (spells, macros, interface bindings) is built.
 step("30c right-click menu", function()
     H.menu_entries = 0
+    wipe(H.menu_texts)
     local key
     for _, button in ipairs(addon.keys_keyboard) do
         if button.raw_key == "Q" then key = button end
     end
     H.run_script(key, "OnMouseUp", "RightButton")
 end, { oracle = false })
--- Spells, Macro, Interface and Unbind, plus at least one spell tab.
-if (H.menu_entries or 0) < #(addon.spells_tab_order or {}) + 4 then
+-- Spells, Macro, Interface and Unbind, at least one spell tab, and under Interface one
+-- entry per binding category and per binding.
+local interface_entries = #S.binding_list
+do
+    local categories = {}
+    for _, entry in ipairs(S.binding_list) do
+        if not categories[entry[2]] then
+            categories[entry[2]] = true
+            interface_entries = interface_entries + 1
+        end
+    end
+end
+if (H.menu_entries or 0) < #(addon.spells_tab_order or {}) + 4 + interface_entries then
     problem(("30c right-click menu: only %d entries built"):format(H.menu_entries or 0))
+end
+-- A category shows its global string where it has one, and its own name otherwise.
+for _, text in ipairs({ "Movement", "Move Forward", "AddOns", "HarnessBindAddon", "HARNESSBINDADDON_TOGGLE" }) do
+    if not H.menu_texts[text] then
+        problem(("30c right-click menu: no %q entry under Interface"):format(text))
+    end
 end
 
 -- Issue #76: Forever and Classic list each rank of a spell under the same name. The

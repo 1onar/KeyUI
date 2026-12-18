@@ -50,6 +50,7 @@ H.state = {
     overrides = {},     -- full key -> action of an override binding (SetOverrideBinding*)
     cvars = {},         -- CVar name -> boolean, for C_CVar.GetCVarBool
     modified_clicks = {}, -- GetModifiedClick action -> "SHIFT", ...; "NONE" when unset
+    binding_list = {},  -- GetBinding(i) -> { command, category }, in the client's order
 }
 
 local function record_error(err)
@@ -520,6 +521,7 @@ ATTRIBUTE_NOOP = ""
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 ACCEPT, CANCEL, CLOSE, SAVE, TARGET, MACRO = "Accept", "Cancel", "Close", "Save", "Target", "Macro"
 SPELLS, UNBIND, INTERFACE_LABEL = "Spells", "Unbind", "Interface"
+BINDING_HEADER_MOVEMENT, BINDING_NAME_MOVEFORWARD, ADDONS = "Movement", "Move Forward", "AddOns"
 HUD_EDIT_MODE_COLLAPSE_OPTIONS, HUD_EDIT_MODE_EXPAND_OPTIONS = "Collapse", "Expand"
 
 -- One pooled dialog, as the client reuses its popups; OnShow runs like it does there.
@@ -707,11 +709,24 @@ MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 -- Menu descriptions: every builder call returns another description, so a generator can
 -- build its whole tree. H.menu_entries counts the buttons it created; H.menu_actions
 -- keeps each button's callback by its text, and each radio's setter, so a step can pick
--- an entry.
+-- an entry. H.menu_texts holds every entry text.
+-- The client hands an entry's text to FontString:SetTextToFit when the menu shows, which
+-- takes a string, a number or nil; anything else is a Lua warning (issue #86).
 H.menu_actions = {}
+H.menu_texts = {}
+local MENU_TEXT_METHODS = { CreateButton = true, CreateCheckbox = true, CreateRadio = true, CreateTitle = true }
 local function menu_description()
     return setmetatable({}, { __index = function(_, method)
         return function(_, text, fn, set_selected)
+            if MENU_TEXT_METHODS[method] then
+                local kind = type(text)
+                if kind == "string" then
+                    H.menu_texts[text] = true
+                elseif kind ~= "number" and kind ~= "nil" then
+                    record_error(("MenuTemplates: bad argument #1 to 'SetTextToFit' (%s() got a %s)")
+                        :format(method, kind))
+                end
+            end
             if method == "CreateButton" or method == "CreateCheckbox" then
                 H.menu_entries = (H.menu_entries or 0) + 1
                 if type(text) == "string" and type(fn) == "function" then
@@ -787,9 +802,14 @@ function SetOverrideBindingClick(owner, priority, key, name, button)
     SetOverrideBinding(owner, priority, key, "CLICK " .. name .. ":" .. (button or "LeftButton"))
 end
 function GetNumBindings()
-    return 0
+    return #H.state.binding_list
 end
-function GetBinding() return nil end
+-- command, category, then the keys bound to the command, as the client returns them.
+function GetBinding(index)
+    local entry = H.state.binding_list[index]
+    if not entry then return nil end
+    return entry[1], entry[2], GetBindingKey(entry[1])
+end
 function GetCurrentBindingSet() return 1 end
 -- SetBinding and SaveBindings are #nocombat: refused, and reported, in lockdown.
 function SetBinding(key, action)
