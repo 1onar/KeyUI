@@ -36,6 +36,7 @@ H.unknown_methods = {}
 H.printed = {}
 
 H.state = {
+    procs = {}, equipped = {},   -- spell ids with a proc, slots with a worn item
     bindings = {},      -- full key ("SHIFT-1") -> action string
     actions = {},       -- slot -> { texture = ..., kind = "spell", id = ... }; texture may be nil
     bonusbar = 0,
@@ -638,9 +639,12 @@ end
 
 local libs = {}
 libs["LibDataBroker-1.1"] = { NewDataObject = function(_, name, obj) H.ldb = obj return obj end }
+-- As in the library: the button keeps the table it was registered with (H.minimap_db) and
+-- writes its position there; only Refresh with a table replaces it.
 libs["LibDBIcon-1.0"] = {
-    Register = function() end, Show = function() end, Hide = function() end,
-    IsRegistered = function() return true end, Refresh = function() end,
+    Register = function(_, _, _, db) H.minimap_db = db end, Show = function() end, Hide = function() end,
+    IsRegistered = function() return true end,
+    Refresh = function(_, _, db) if db then H.minimap_db = db end end,
 }
 LibStub = setmetatable({}, {
     __call = function(_, name, silent)
@@ -845,6 +849,10 @@ function GetMacroInfo(name)
     if icon ~= nil then return name, icon, "" end
 end
 
+-- Procs: the spell ids in H.state.procs glow. The events are the step's business.
+C_SpellActivationOverlay = {
+    IsSpellOverlayed = function(id) return H.state.procs[id] == true end,
+}
 C_ActionBar = {
     HasAction = function(slot) return H.state.actions[slot] ~= nil end,
     GetActionTexture = function(slot)
@@ -872,7 +880,7 @@ C_ActionBar = {
     IsAssistedCombatAction = function() return false end,
     HasAssistedCombatActionButtons = function() return false end,
     FindAssistedCombatActionButtons = function() return {} end,
-    IsEquippedAction = function() return false end,
+    IsEquippedAction = function(slot) return H.state.equipped[slot] == true end,
     GetActionAutocast = function() return false, false end,
     GetActionLossOfControlCooldownInfo = function() return { isActive = false, shouldReplaceNormalCooldown = false } end,
     ToggleAutoCastPetAction = function() end,

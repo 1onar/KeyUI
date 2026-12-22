@@ -1992,6 +1992,183 @@ step("60c mouseover cast off again", function()
     -- The mode stays "hide": the Full Reset step below needs it.
 end)
 
+-- The assignment menu acts on the layer it was opened on: Shift held for the right-click
+-- and let go before the entry is picked. It used to read the layer at the pick.
+step("60d menu picked after Shift was let go", function()
+    if not addon.open then SlashCmdList["KeyUI"]("") end
+    addon:select_keyboard_layout(kb)   -- the steps above left a small one with no key 1
+    H.set_modifier("shift", false)
+    S.bindings["SHIFT-W"] = "Spell Blink"
+    H.fire("UPDATE_BINDINGS")
+    H.flush()
+    local function pick_after_release(entry)
+        H.set_modifier("shift", true)
+        H.flush()
+        wipe(H.menu_actions)
+        H.run_script(keyboard_key("W"), "OnMouseUp", "RightButton")
+        H.set_modifier("shift", false)
+        H.flush()
+        H.menu_actions[entry]()
+    end
+    pick_after_release("Unbind")
+    if S.bindings["SHIFT-W"] or S.bindings.W ~= "MOVEFORWARD" then
+        problem(("60d Unbind: W=%s SHIFT-W=%s"):format(tostring(S.bindings.W), tostring(S.bindings["SHIFT-W"])))
+    end
+    pick_after_release("Frostbolt")
+    if S.bindings["SHIFT-W"] ~= "Spell Frostbolt" or S.bindings.W ~= "MOVEFORWARD" then
+        problem(("60d Frostbolt: W=%s SHIFT-W=%s"):format(tostring(S.bindings.W), tostring(S.bindings["SHIFT-W"])))
+    end
+    S.bindings["SHIFT-W"] = nil
+    H.fire("UPDATE_BINDINGS")
+end)
+
+-- Overlays belong to the slot a key shows. Key 1 shows slot 1 (spell 133), with Shift
+-- slot 61 (spell 118).
+local function overlay_state(key)
+    local alert, ring = key.SpellActivationAlert, key.KeyUI_ProcAltGlow
+    return (alert and alert:IsShown() or ring and ring:IsShown()) and true or false,
+        key.equipped_border:IsShown() and true or false
+end
+local function check_overlays(where, want_glow, want_border)
+    local glow, border = overlay_state(keyboard_key("1"))
+    if glow ~= want_glow or border ~= want_border then
+        problem(("%s: glow %s, equipped border %s; expected %s, %s"):format(where, tostring(glow),
+            tostring(border), tostring(want_glow), tostring(want_border)))
+    end
+end
+step("60e proc on key 1", function()
+    S.procs[133] = true
+    S.equipped[1] = true
+    H.fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 133)
+    H.fire("UPDATE_INVENTORY_ALERTS")
+end)
+check_overlays("60e proc on key 1", true, true)
+step("60f shift: the key shows another slot", function() H.set_modifier("shift", true) end)
+check_overlays("60f shift", false, false)
+step("60g shift let go, proc still up", function() H.set_modifier("shift", false) end)
+check_overlays("60g shift let go", true, true)
+step("60h proc ends while Shift is held", function()
+    H.set_modifier("shift", true)
+    H.flush()
+    S.procs[133] = nil
+    H.fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 133)
+    H.set_modifier("shift", false)
+end)
+check_overlays("60h proc ended", false, true)
+step("60i opened with a proc up", function()
+    toggle_minimap()
+    S.procs[133] = true
+    toggle_minimap()
+end)
+check_overlays("60i opened with a proc up", true, true)
+
+-- Action Bar Mode takes every overlay with it and brings it back.
+step("60j action bar mode off", function()
+    local controls = addon:get_controls_frame()
+    keyboard_key("1").charge_cooldown:Show()
+    keyboard_key("1").loc_cooldown:Show()
+    controls.actionbar_mode_cb:SetChecked(false)
+    controls.actionbar_mode_cb:Click()
+end)
+check_overlays("60j action bar mode off", false, false)
+if keyboard_key("1").charge_cooldown:IsShown() or keyboard_key("1").loc_cooldown:IsShown() then
+    problem("60j action bar mode off: charge or loss-of-control cooldown still shown")
+end
+step("60k action bar mode on", function()
+    addon.controls_frame.actionbar_mode_cb:SetChecked(true)
+    addon.controls_frame.actionbar_mode_cb:Click()
+end)
+check_overlays("60k action bar mode on", true, true)
+
+step("60l dynamic modifier", function()
+    S.procs[133], S.equipped[1] = nil, nil
+    H.set_modifier("shift", true)
+    H.flush()
+    local before = keyboard_key("1").short_key:GetText()
+    local cb = addon.controls_frame.dynamic_modifier_cb
+    cb:SetChecked(true)
+    cb:Click()
+    H.flush()
+    if keyboard_key("1").short_key:GetText() == before then
+        problem("60l dynamic modifier: the caption of key 1 did not change")
+    end
+    cb:SetChecked(false)
+    cb:Click()
+    H.set_modifier("shift", false)
+end)
+
+-- The picture and the glyphs follow the layout in use, however it came into use.
+local function check_controller(where)
+    local layout = addon:GetCurrentLayout(keyui_settings.layout_current_controller)
+    local want = layout and layout.layout_type
+    if addon.controller_system ~= want or addon.controller_image.shown_system ~= want then
+        problem(("%s: controller family %s, picture %s; the layout is %s"):format(where,
+            tostring(addon.controller_system), tostring(addon.controller_image.shown_system), tostring(want)))
+    end
+end
+step("60m controller layout imported and copied", function()
+    local ok, err = addon:ImportLayoutString("controller", addon:SerializeLayoutPayload("controller",
+        "Harness DS5", addon.default_controller_layouts.ds5))
+    if not ok then problem("60m import: " .. tostring(err)) end
+    check_controller("60m imported ds5")
+    keyui_settings.layout_edited_controller["Harness Deck"] = addon.default_controller_layouts.deck
+    ok, err = addon:CopyLayout("controller", "Harness Deck", "Harness Deck Copy")
+    if not ok then problem("60m copy: " .. tostring(err)) end
+    check_controller("60m copied deck")
+    addon:select_custom_controller_layout("Harness Plain", { { "PAD1", 0, 0, 50, 50 } })
+    check_controller("60m layout without a family")
+end)
+
+-- An imported profile brings its frame positions, minimap button and ESC setting along.
+step("60n profile with another setup imported", function()
+    addon:get_controls_frame():Show()
+    local snapshot = addon:BuildProfileSnapshot()
+    local settings = snapshot.settings
+    settings.keyboard_position = { x = 111, y = 222, scale = 1.25 }
+    settings.mouse_position = { x = "left", y = {}, scale = "big" }   -- a hand-edited string
+    settings.minimap = { hide = false, minimapPos = 77 }
+    settings.close_on_esc = false
+    settings.show_empty_binds = true
+    settings.key_style = "flat"
+    settings.layout_current_controller = { ps = addon.default_controller_layouts.ds4 }
+    settings.layout_edited_controller = { ps = addon.default_controller_layouts.ds4 }
+    settings.key_bind_settings_controller = { currentboard = "ps" }
+    local ok, err = addon:ImportProfileString(addon:SerializeProfile(snapshot))
+    if not ok then problem("60n import: " .. tostring(err)) end
+end)
+do
+    local saved, point = keyui_settings.keyboard_position, addon.keyboard_frame._point
+    if saved.x ~= 111 or saved.y ~= 222 or saved.scale ~= 1.25 or point[4] ~= 111 or point[5] ~= 222
+        or addon.keyboard_frame:GetScale() ~= 1.25 then
+        problem(("60n import: keyboard saved at %s,%s x%s, shown at %s,%s x%s"):format(tostring(saved.x),
+            tostring(saved.y), tostring(saved.scale), tostring(point[4]), tostring(point[5]),
+            tostring(addon.keyboard_frame:GetScale())))
+    end
+    if keyui_settings.mouse_position.x ~= nil or addon.mouse_image:GetScale() ~= 1 then
+        problem("60n import: a position that is no number was taken over")
+    end
+    if H.minimap_db ~= keyui_settings.minimap or keyui_settings.minimap.minimapPos ~= 77 then
+        problem("60n import: the minimap button writes its position to a table nobody saves")
+    end
+    for _, name in ipairs(UISpecialFrames) do
+        if name == "keyui_keyboard_frame" or name == "keyui_keyboard_control_frame" then
+            problem("60n import: ESC still closes " .. name)
+        end
+    end
+    if keyboard_key("1").key_style ~= "flat" then
+        problem("60n import: key style " .. tostring(keyboard_key("1").key_style))
+    end
+    check_controller("60n import")
+    if not addon:get_controls_frame().empty_keys_cb:GetChecked() then
+        problem("60n import: the Controls window shows the old settings")
+    end
+    addon.controls_frame:Hide()
+end
+step("60o hidden and saved again", function()
+    H.fire("PLAYER_LOGOUT")
+    keyui_settings.combat_mode = "hide"   -- for the Full Reset step
+end)
+
 -- Full Reset while KeyUI is held back with an edit: nothing of either is left, and the
 -- combat mode is back at its default. Last, because it wipes the session.
 step("61 Full Reset while held with an edit", function()
