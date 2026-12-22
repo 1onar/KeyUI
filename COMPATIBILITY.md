@@ -364,6 +364,17 @@ again when KeyUI opens. Hiding UIParent (Alt+Z, cinematics) fires `OnHide` on Ke
 too; that is not a close, and the hooks in `get_*_frame` skip it while the frame itself is
 still shown.
 
+**Overlays belong to the slot.** Charge and loss-of-control cooldowns, attack flash, equipped
+border, pet autocast and proc glow follow events of their own, but those only reach keys that
+show the action at that moment. `set_key` therefore ends with `addon:UpdateButtonOverlays`,
+which asks for the state of the slot the key shows now (for procs
+`C_SpellActivationOverlay.IsSpellOverlayed`, on all five clients). A new overlay goes in there.
+
+**Profile import.** Device frames save their position in `OnHide`, so the import hides them
+before it replaces `keyui_settings`. LibDBIcon keeps the minimap table it was registered with:
+replace its content, never the table. Widgets that read their settings when they are built
+(Controls window, layout menus) are discarded and built anew.
+
 **Suspended: hidden and due back.** `keyui_settings.combat_mode` says what an open KeyUI
 does when combat starts: `"close"` (default), `"hide"` or `"stay"`. The old boolean
 `stay_open_in_combat` is migrated in `InitializeGeneralSettings` (`true` to `"stay"`,
@@ -453,7 +464,10 @@ the delay, a layout edit (question, Resume Editing, the name dialog, Discard, cl
 the question up, the overwrite popup up, a profile import), lockdown arriving before the
 event, the Options entry
 (the stand-in's proxy settings run their setters), mode switches during a fight, a
-Mouseover Cast binding changed while hidden and a Full Reset while held back with an edit. The stand-in runs timers at once, so the length of the
+Mouseover Cast binding changed while hidden and a Full Reset while held back with an edit. It
+picks menu entries after Shift was let go, follows a proc and an equipped item through a
+modifier change, reopening and Action Bar Mode, imports and copies controller layouts, and
+imports a profile with other positions, minimap button, ESC setting and key style. The stand-in runs timers at once, so the length of the
 delay is not covered. It
 does not model rendering, real API return values beyond what the
 session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
