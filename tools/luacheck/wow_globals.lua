@@ -12,6 +12,7 @@ return {
         "C_CVar", -- all
         "C_Secrets", -- all
         "C_Spell", -- all
+        "C_SpellActivationOverlay", -- all
         "C_SpellBook", -- all
         "C_Texture", -- all
         "C_Timer", -- all

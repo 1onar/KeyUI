@@ -588,6 +588,7 @@ function addon:ShowButtonProcGlow(button, useAltGlow)
             -- Hide full-burst if it was previously showing
             if button.SpellActivationAlert then button.SpellActivationAlert:Hide() end
             button.KeyUI_ProcAltGlow:Show()
+            button.proc_glow = "alt"
             return
         end
         -- Full burst animation (useAltGlow=false)
@@ -617,10 +618,12 @@ function addon:ShowButtonProcGlow(button, useAltGlow)
         alert.ProcStartFlipbook:SetAlpha(1)
         alert:Show()
         alert.ProcStartAnim:Play()
+        button.proc_glow = "full"
     end
 end
 
 function addon:HideButtonProcGlow(button)
+    button.proc_glow = nil
     if button.KeyUI_ProcAltGlow then button.KeyUI_ProcAltGlow:Hide() end
     if button.SpellActivationAlert then
         local alert = button.SpellActivationAlert
@@ -628,6 +631,55 @@ function addon:HideButtonProcGlow(button)
         alert.ProcAltGlow:Hide()
         alert:Hide()   -- OnHide Mixin stops ProcLoop
     end
+end
+
+-- Whether the slot the key shows has a proc right now, and whether it gets the subtle
+-- ring instead of the burst. Follows ActionBarActionButtonMixin:UpdateSpellAlert.
+local function wanted_proc_glow(button)
+    local slot = button.active_slot
+    if not slot or not button.icon:IsShown() or not (HasAction and HasAction(slot)) then
+        return nil
+    end
+    if not (C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed) then
+        return nil
+    end
+    if C_ActionBar and C_ActionBar.IsAssistedCombatAction and C_ActionBar.IsAssistedCombatAction(slot) then
+        -- GetActionInfo names no spell for this slot; any rotation spell with a proc counts.
+        if C_AssistedCombat and C_AssistedCombat.GetRotationSpells then
+            for _, spellID in ipairs(C_AssistedCombat.GetRotationSpells()) do
+                if C_SpellActivationOverlay.IsSpellOverlayed(spellID) then
+                    return "full"
+                end
+            end
+        end
+        return nil
+    end
+    local action_type, id = GetActionInfo(slot)
+    if (action_type == "spell" or action_type == "macro") and id
+        and C_SpellActivationOverlay.IsSpellOverlayed(id) then
+        return KeyUI_ShouldDowngradeAlert(id) and "alt" or "full"
+    end
+    return nil
+end
+
+-- Brings the glow in line with the slot the key shows now. The GLOW_SHOW/GLOW_HIDE events
+-- below only reach keys that show the spell when they fire, so a key that changes its slot
+-- (modifier, page, form) needs this, or it keeps the glow of the slot it had before.
+function addon:UpdateButtonProcGlow(button)
+    local wanted
+    if keyui_settings.show_actionbar_mode and keyui_settings.show_proc_glow then
+        wanted = wanted_proc_glow(button)
+    end
+    -- Another action under the same kind of glow starts it afresh; a plain redraw does not.
+    if wanted == button.proc_glow and button.proc_glow_slot == button.active_slot then
+        return
+    end
+    if wanted then
+        addon:ShowButtonProcGlow(button, wanted == "alt")
+    elseif button.proc_glow then
+        addon:HideButtonProcGlow(button)
+    end
+    button.proc_glow_slot = button.active_slot
 end
 
 -- Called when SPELL_ACTIVATION_OVERLAY_GLOW_SHOW fires with a spellID.
@@ -646,11 +698,13 @@ function addon:HandleProcGlowShow(spellID)
                     -- (GetActionInfo on assist slots returns nil, so we can't match by spellID.)
                     if downgrade then
                         addon:ShowButtonProcGlow(b, false)  -- assist: always full burst
+                        b.proc_glow_slot = b.active_slot
                     end
                 else
                     local atype, aid = GetActionInfo(b.active_slot)
-                    if atype == "spell" and aid == spellID then
+                    if (atype == "spell" or atype == "macro") and aid == spellID then
                         addon:ShowButtonProcGlow(b, downgrade)
+                        b.proc_glow_slot = b.active_slot
                     end
                 end
             end
@@ -676,7 +730,7 @@ function addon:HandleProcGlowHide(spellID)
                     end
                 else
                     local atype, aid = GetActionInfo(b.active_slot)
-                    if atype == "spell" and aid == spellID then
+                    if (atype == "spell" or atype == "macro") and aid == spellID then
                         addon:HideButtonProcGlow(b)
                     end
                 end
@@ -741,4 +795,26 @@ function addon:ToggleButtonPetAutoCast(button)
         -- In C_ActionBar on all five clients; no client has the bare global any more.
         C_ActionBar.ToggleAutoCastPetAction(button.active_slot)
     end
+end
+
+-- ---------------------------------------------------------------------------
+-- All of the above at once
+-- ---------------------------------------------------------------------------
+
+-- The overlays that follow events of their own rather than addon:set_key. They describe the
+-- slot the key shows, so set_key calls this once it has settled which one that is.
+function addon:UpdateButtonOverlays(button)
+    addon:UpdateButtonChargeCooldown(button)
+    addon:UpdateButtonLoCCooldown(button)
+    addon:UpdateButtonFlash(button)
+    addon:UpdateButtonEquipped(button)
+    addon:UpdateButtonPetAutoCast(button)
+    addon:UpdateButtonProcGlow(button)
+end
+
+-- For "Action Bar Mode": each update hides its overlay while the mode is off.
+function addon:refresh_overlays()
+    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonOverlays(b) end
+    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonOverlays(b) end
+    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonOverlays(b) end
 end

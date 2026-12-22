@@ -444,7 +444,8 @@ function addon:create_controls()
             keyui_settings.dynamic_modifier = false
         end
 
-        -- Optionally: Add any additional logic you want to trigger here
+        -- The captions carry the modifier prefix or not.
+        addon:refresh_keys()
     end)
 
     -- Set the tooltip for the dynamic modifier checkbox
@@ -476,6 +477,7 @@ function addon:create_controls()
             addon:clear_all_counts()
             addon:clear_all_range()
         end
+        addon:refresh_overlays()
     end)
     SetCheckboxTooltip(controls_frame.actionbar_mode_cb,
         "Mirror live action bar state on icons: cooldowns, usable state, stack counts, and range")

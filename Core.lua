@@ -1684,13 +1684,6 @@ function addon:RefreshAfterOpen()
     -- Load spells and refresh the key bindings.
     addon:load_spellbook()
     addon:refresh_layouts()
-    -- set_key draws the base cooldown, usable, count and range itself. The overlays
-    -- below are event-driven only, and KeyUI hears no events while closed.
-    addon:refresh_equipped()
-    addon:refresh_charge_cooldowns()
-    addon:refresh_loc_cooldowns()
-    addon:refresh_flash()
-    addon:refresh_pet_autocast()
 
     -- No key may take key input while KeyUI is open and locked; it would swallow it.
     addon:ReleaseKeyCapture()
@@ -3501,6 +3494,7 @@ function addon:set_key(button)
     addon:UpdateButtonUsable(button)
     addon:UpdateButtonCount(button)
     addon:UpdateButtonRange(button)
+    addon:UpdateButtonOverlays(button)
 end
 
 -- Resets the button's state
