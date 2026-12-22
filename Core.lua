@@ -6013,7 +6013,7 @@ local function set_binding_and_save(key, command)
 end
 
 -- Helper function: Build spells submenu
-local function build_spells_submenu(parentMenu)
+local function build_spells_submenu(parentMenu, target)
     -- Guard: Ensure addon.spells is loaded
     if not addon.spells or next(addon.spells) == nil then
         -- Fallback: Load spellbook on-demand if not already loaded
@@ -6055,11 +6055,9 @@ local function build_spells_submenu(parentMenu)
 
             if is_known then
                 local spellButton = tabButton:CreateButton(label, function()
-                    local key = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
+                    local key = target.key
                     local command = "Spell " .. bound_name
-                    local binding_name = addon.current_clicked_key.readable_binding:GetText()
-                    local actionbutton = addon.current_clicked_key.binding
-                    local targetSlot = addon.current_slot or addon.action_slot_mapping[actionbutton]
+                    local targetSlot = target.slot
 
                     if targetSlot ~= nil then
                         if addon:IsRetailActionMutationBlocked() then
@@ -6070,7 +6068,7 @@ local function build_spells_submenu(parentMenu)
                         pickup_spellbook_entry(spell)
                         PlaceAction(targetSlot)
                         ClearCursor()
-                        print("KeyUI: Bound |cffa335ee" .. printed_name .. "|r to |cffff8000" .. key .. "|r (" .. binding_name .. ")")
+                        print("KeyUI: Bound |cffa335ee" .. printed_name .. "|r to |cffff8000" .. key .. "|r (" .. target.binding_name .. ")")
                     else
                         if not set_binding_and_save(key, command) then
                             return
@@ -6106,9 +6104,9 @@ local function build_spells_submenu(parentMenu)
         local acIcon = acSpellID and C_Spell.GetSpellTexture(acSpellID)
 
         local acButton = parentMenu:CreateButton(_G["ASSISTED_COMBAT_ROTATION"] or "Assisted Combat", function()
-            local key = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
+            local key = target.key
 
-            if addon.current_slot ~= nil then
+            if target.shown_slot ~= nil then
                 if addon:IsRetailActionMutationBlocked() then
                     addon:WarnRetailActionMutationBlockedOnce()
                     return
@@ -6118,7 +6116,7 @@ local function build_spells_submenu(parentMenu)
                 local acSlots = C_ActionBar.FindAssistedCombatActionButtons()
                 if acSlots and #acSlots > 0 then
                     PickupAction(acSlots[1])
-                    PlaceAction(addon.current_slot)
+                    PlaceAction(target.shown_slot)
                     ClearCursor()
                     local acName = _G["ASSISTED_COMBAT_ROTATION"] or "Assisted Combat"
                     print("KeyUI: Bound |cffa335ee" .. acName .. "|r to |cffff8000" .. key .. "|r")
@@ -6156,7 +6154,7 @@ local function macro_limits()
     return account_max, character_max
 end
 
-local function build_macros_submenu(parentMenu)
+local function build_macros_submenu(parentMenu, target)
     local account_macro_max, character_macro_max = macro_limits()
 
     -- General Macros (1-account_macro_max)
@@ -6166,11 +6164,9 @@ local function build_macros_submenu(parentMenu)
         local title, icon, _ = GetMacroInfo(macro_index)
         if title then
             local macroButton = generalMacroMenu:CreateButton(title, function()
-                local actionbutton = addon.current_clicked_key.binding
-                local actionSlot = addon.current_slot or addon.action_slot_mapping[actionbutton]
-                local key = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
+                local actionSlot = target.slot
+                local key = target.key
                 local command = "Macro " .. title
-                local binding_name = addon.current_clicked_key.readable_binding:GetText()
 
                 if actionSlot then
                     if addon:IsRetailActionMutationBlocked() then
@@ -6181,7 +6177,7 @@ local function build_macros_submenu(parentMenu)
                     PickupMacro(macro_index)
                     PlaceAction(actionSlot)
                     ClearCursor()
-                    print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r (" .. binding_name .. ")")
+                    print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r (" .. target.binding_name .. ")")
                 else
                     if not set_binding_and_save(key, command) then
                         return
@@ -6214,11 +6210,9 @@ local function build_macros_submenu(parentMenu)
         local title, icon, _ = GetMacroInfo(macro_index)
         if title then
             local macroButton = playerMacroMenu:CreateButton(title, function()
-                local actionbutton = addon.current_clicked_key.binding
-                local actionSlot = addon.current_slot or addon.action_slot_mapping[actionbutton]
-                local key = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
+                local actionSlot = target.slot
+                local key = target.key
                 local command = "Macro " .. title
-                local binding_name = addon.current_clicked_key.readable_binding:GetText()
 
                 if actionSlot then
                     if addon:IsRetailActionMutationBlocked() then
@@ -6229,7 +6223,7 @@ local function build_macros_submenu(parentMenu)
                     PickupMacro(macro_index)
                     PlaceAction(actionSlot)
                     ClearCursor()
-                    print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r (" .. binding_name .. ")")
+                    print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r (" .. target.binding_name .. ")")
                 else
                     if not set_binding_and_save(key, command) then
                         return
@@ -6304,7 +6298,7 @@ local function enumerate_interface_bindings()
 end
 
 -- Helper function: Build interface bindings submenu
-local function build_interface_bindings_submenu(parentMenu)
+local function build_interface_bindings_submenu(parentMenu, target)
     local enumerated = enumerate_interface_bindings()
 
     for _, category in ipairs(enumerated.order) do
@@ -6315,7 +6309,7 @@ local function build_interface_bindings_submenu(parentMenu)
             local binding_readable = binding[2]
 
             categoryMenu:CreateButton(binding_readable, function()
-                local key = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
+                local key = target.key
                 if not set_binding_and_save(key, binding_name) then
                     return
                 end
@@ -6332,33 +6326,41 @@ function addon.context_menu_generator(owner, rootDescription)
     -- player a way to hijack their own left click. Say why instead of showing a
     -- menu that silently does nothing.
     local clicked = addon.current_clicked_key
-    if clicked and addon.display_only_keys[clicked.raw_key or ""] then
+    if addon.display_only_keys[clicked.raw_key or ""] then
         rootDescription:CreateTitle(clicked.raw_key)
         local note = rootDescription:CreateButton("Display only", function() end)
         note:SetEnabled(false)
         return
     end
 
+    -- What the entries act on, settled now: with Shift held for the right-click and let go
+    -- before the entry is picked, the key shows its plain layer again by then.
+    local target = {
+        key = addon.current_modifier_string .. (clicked.raw_key or ""),
+        shown_slot = addon.current_slot,
+        slot = addon.current_slot or addon.action_slot_mapping[clicked.binding],
+        binding_name = clicked.readable_binding:GetText() or "",
+    }
+
     -- Spells submenu
     local spellsMenu = rootDescription:CreateButton(_G["SPELLS"] or "Spells")
-    build_spells_submenu(spellsMenu)
+    build_spells_submenu(spellsMenu, target)
 
     -- Macros submenu
     local macrosMenu = rootDescription:CreateButton(_G["MACRO"])
-    build_macros_submenu(macrosMenu)
+    build_macros_submenu(macrosMenu, target)
 
     -- Interface Bindings submenu
     local uiBindMenu = rootDescription:CreateButton(_G["INTERFACE_LABEL"])
-    build_interface_bindings_submenu(uiBindMenu)
+    build_interface_bindings_submenu(uiBindMenu, target)
 
     -- Unbind action (direct button)
     rootDescription:CreateButton(_G["UNBIND"], function()
-        if addon.current_clicked_key.raw_key ~= "" then
-            if not set_binding_and_save(addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")) then
+        if clicked.raw_key ~= "" then
+            if not set_binding_and_save(target.key) then
                 return
             end
-            local keyText = addon.current_modifier_string .. (addon.current_clicked_key.raw_key or "")
-            print("KeyUI: Unbound key |cffff8000" .. keyText .. "|r")
+            print("KeyUI: Unbound key |cffff8000" .. target.key .. "|r")
         end
     end)
 end
