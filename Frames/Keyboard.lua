@@ -94,22 +94,7 @@ function addon:create_keyboard_frame()
     keyboard_frame:SetBackdrop(backdropInfo)
     keyboard_frame:SetBackdropColor(0.08, 0.08, 0.08, 1)
 
-    -- Load the saved position if it exists
-    local keyboard_position = keyui_settings.keyboard_position or {}
-    keyui_settings.keyboard_position = keyboard_position
-    if keyboard_position.x and keyboard_position.y then
-        keyboard_frame:SetPoint(
-            "CENTER",
-            UIParent,
-            "BOTTOMLEFT",
-            keyboard_position.x,
-            keyboard_position.y
-        )
-        keyboard_frame:SetScale(keyboard_position.scale or 1)
-    else
-        keyboard_frame:SetPoint("CENTER", UIParent, "CENTER", -300, 0)
-        keyboard_frame:SetScale(1)
-    end
+    addon:PlaceDeviceFrame("keyboard")
 
     -- Enable dragging and movement (respects position lock; blocked in combat)
     keyboard_frame:SetScript("OnMouseDown", function(self)

@@ -858,20 +858,39 @@ function addon:ApplyProfileSnapshot(snapshot)
 
     local sanitized = deep_copy(snapshot.settings)
 
+    -- A layout edit does not outlive the layouts it was made on, asked about or not.
+    self:HideEditResumePrompt()
+
+    -- Before the settings change hands: a device frame saves its position when it hides,
+    -- which would overwrite the imported one.
+    -- No per-device "dirty" flag needed: load() below rebuilds every shown device.
+    self:hide_all_frames()
+
+    -- LibDBIcon keeps the minimap table it was given at login and writes the button's
+    -- position there, so that table stays and only its content is replaced.
+    local minimap_db = keyui_settings.minimap
     wipe(keyui_settings)
     for key, value in pairs(sanitized) do
         keyui_settings[key] = value
+    end
+    if type(minimap_db) == "table" and type(sanitized.minimap) == "table" then
+        wipe(minimap_db)
+        for key, value in pairs(sanitized.minimap) do
+            minimap_db[key] = value
+        end
+        keyui_settings.minimap = minimap_db
     end
 
     self:InitializeSettings()
     keyui_settings.schema_version = addon.SETTINGS_SCHEMA_VERSION or keyui_settings.schema_version
 
-    -- A layout edit does not outlive the layouts it was made on, asked about or not.
-    self:HideEditResumePrompt()
-
-    -- No per-device "dirty" flag needed: load() below rebuilds every shown device.
-    self:hide_all_frames()
-
+    -- What was built with the old settings and is not redrawn by load().
+    self:PlaceDeviceFrame("keyboard")
+    self:PlaceDeviceFrame("mouse")
+    self:PlaceDeviceFrame("controller")
+    self:ApplyEscClose()
+    self:DiscardControlWidgets()
+    self:RefreshAllFonts()
     self:SyncMinimapButton()
 
     if keyui_settings.show_keyboard or keyui_settings.show_mouse or keyui_settings.show_controller then
@@ -996,6 +1015,9 @@ function addon:CopyLayout(layout_type, source_name, new_name)
     local current_container = meta.current()
     wipe(current_container)
     current_container[new_name] = container[new_name]
+    if layout_type == "controller" then
+        addon:SyncControllerSystem()
+    end
 
     local keybind = meta.keybind()
     keybind.currentboard = new_name
@@ -1281,6 +1303,9 @@ function addon:ImportLayoutString(layout_type, serialized)
     local current_container = meta.current()
     wipe(current_container)
     current_container[unique_name] = container[unique_name]
+    if layout_type == "controller" then
+        addon:SyncControllerSystem()
+    end
 
     local keybind = meta.keybind()
     keybind.currentboard = unique_name
@@ -1324,11 +1349,8 @@ function addon:SyncMinimapButton()
         return
     end
 
-    if keyui_settings.minimap and keyui_settings.minimap.hide then
-        LibDBIcon:Hide("KeyUI")
-    else
-        LibDBIcon:Show("KeyUI")
-    end
+    -- Shows or hides the button and puts it where minimapPos says.
+    LibDBIcon:Refresh("KeyUI", keyui_settings.minimap)
 end
 
 local function hide_widget(widget)
@@ -1379,7 +1401,8 @@ local function clear_key_button_pool(pool)
     addon:ReleaseFontStrings(discarded)
 end
 
--- Nilled by a reset and rebuilt from scratch afterwards, so their font strings go too.
+-- Nilled by a reset or a profile import and rebuilt from scratch afterwards, with the
+-- settings of that moment, so their font strings go too.
 local DISCARDED_WIDGETS = {
     "dropdown",
     "keyboard_selector",
@@ -1390,6 +1413,18 @@ local DISCARDED_WIDGETS = {
     "edit_layout_dialog",
     "controls_frame",
 }
+
+function addon:DiscardControlWidgets()
+    local discarded = {}
+    for _, field in ipairs(DISCARDED_WIDGETS) do
+        if self[field] then
+            hide_widget(self[field])
+            discarded[self[field]] = true
+        end
+        self[field] = nil
+    end
+    self:ReleaseFontStrings(discarded)
+end
 
 local function hide_resettable_frames(self)
     hide_widget(self.keyboard_frame)
@@ -1414,14 +1449,7 @@ local function hide_resettable_frames(self)
         self.performance_overlay_ticker = nil
     end
 
-    local discarded = {}
-    for _, field in ipairs(DISCARDED_WIDGETS) do
-        if self[field] then
-            discarded[self[field]] = true
-        end
-        self[field] = nil
-    end
-    self:ReleaseFontStrings(discarded)
+    self:DiscardControlWidgets()
 
     self.current_clicked_key = nil
     self.current_hovered_button = nil
@@ -1560,6 +1588,7 @@ function addon:ResetAddonSettings()
     reset_saved_variables()
     reset_runtime_flags(self)
     reset_frame_positions(self)
+    self:ApplyEscClose()
     self:SyncMinimapButton()
 
     -- Refresh Settings Panel UI to reflect reset values

@@ -86,6 +86,17 @@ local function normalize_table(settings, key)
     end
 end
 
+-- A saved frame position goes straight to SetPoint and SetScale, which raise on anything
+-- but a number. Half a position is none. The scale range is that of the size slider.
+local function normalize_position(settings, key)
+    normalize_table(settings, key)
+    local position = settings[key]
+    if not (is_finite(position.x) and is_finite(position.y)) then
+        position.x, position.y = nil, nil
+    end
+    normalize_number(position, "scale", 1, 0.5, 1.5)
+end
+
 local function validate_keybind_settings(settings, key)
     local bucket = settings[key]
     if bucket == nil then
@@ -151,9 +162,9 @@ function addon:NormalizeSettingTypes(settings)
         settings.combat_mode = "close"
     end
 
-    normalize_table(settings, "keyboard_position")
-    normalize_table(settings, "mouse_position")
-    normalize_table(settings, "controller_position")
+    normalize_position(settings, "keyboard_position")
+    normalize_position(settings, "mouse_position")
+    normalize_position(settings, "controller_position")
     normalize_table(settings, "layout_current_keyboard")
     normalize_table(settings, "layout_current_mouse")
     normalize_table(settings, "layout_current_controller")
@@ -168,6 +179,9 @@ function addon:NormalizeSettingTypes(settings)
         settings.minimap = {}
     end
     normalize_bool(settings.minimap, "hide", false)
+    if not is_finite(settings.minimap.minimapPos) then
+        settings.minimap.minimapPos = nil
+    end
 
     local schema_version = settings.schema_version
     if type(schema_version) ~= "number" then

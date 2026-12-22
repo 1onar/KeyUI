@@ -46,22 +46,7 @@ function addon:create_controller_frame()
     controller_frame:SetBackdrop(backdropInfo)
     controller_frame:SetBackdropColor(0.08, 0.08, 0.08, 1)
 
-    -- Load the saved position if it exists
-    local controller_position = keyui_settings.controller_position or {}
-    keyui_settings.controller_position = controller_position
-    if controller_position.x and controller_position.y then
-        controller_frame:SetPoint(
-            "CENTER",
-            UIParent,
-            "BOTTOMLEFT",
-            controller_position.x,
-            controller_position.y
-        )
-        controller_frame:SetScale(controller_position.scale or 1)
-    else
-        controller_frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        controller_frame:SetScale(1)
-    end
+    addon:PlaceDeviceFrame("controller")
 
     -- Enable dragging and movement (respects position lock)
     -- Not in combat: the frame parents secure buttons, as in Keyboard.lua and Mouse.lua.
@@ -348,6 +333,17 @@ function addon:set_controller_system(system_type)
     addon.controller_system = system_type
     -- Update the controller image to match the new system type
     addon:update_controller_image()
+end
+
+-- Takes the controller family (picture and key glyphs) from the layout in use. Call
+-- whenever layout_current_controller was replaced; nil for a layout that names none.
+function addon:SyncControllerSystem()
+    local layout = addon:GetCurrentLayout(keyui_settings.layout_current_controller)
+    addon.controller_system = layout and layout.layout_type or nil
+    -- Without the frame the picture is built when KeyUI opens.
+    if addon.controller_frame then
+        addon:update_controller_image()
+    end
 end
 
 -- Returns true once saved, false for a refused name, "pending" while the player is asked
@@ -692,17 +688,10 @@ function addon:generate_controller_layout(layout_name)
         return
     end
 
-    -- Set the controller system type based on the layout's type
-    if layout.layout_type then
-        addon.controller_system = layout.layout_type
-        addon:update_controller_image()
-    else
-        addon.controller_system = nil  -- Set to nil if the layout_type is not defined
-    end
-
     -- Update settings
     wipe(keyui_settings.layout_current_controller)
     keyui_settings.layout_current_controller[layout_name] = layout
+    addon:SyncControllerSystem()
     keyui_settings.key_bind_settings_controller.currentboard = layout_name
 
     -- Reload layouts

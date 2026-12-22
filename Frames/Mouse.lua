@@ -32,22 +32,7 @@ function addon:create_mouse_image()
     mouse_image:SetHeight(382)
     mouse_image:Hide()
 
-    -- Load the saved position if it exists
-    local mouse_position = keyui_settings.mouse_position or {}
-    keyui_settings.mouse_position = mouse_position
-    if mouse_position.x and mouse_position.y then
-        mouse_image:SetPoint(
-            "CENTER",
-            UIParent,
-            "BOTTOMLEFT",
-            mouse_position.x,
-            mouse_position.y
-        )
-        mouse_image:SetScale(mouse_position.scale or 1)
-    else
-        mouse_image:SetPoint("CENTER", UIParent, "CENTER", 450, 0)
-        mouse_image:SetScale(1)
-    end
+    addon:PlaceDeviceFrame("mouse")
 
     -- Enable dragging and movement (respects position lock; blocked in combat)
     mouse_image:SetScript("OnMouseDown", function(self)

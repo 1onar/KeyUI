@@ -2186,17 +2186,10 @@ function addon:select_controller_layout(layout)
         addon:discard_controller_changes()
     end
 
-    -- Set the controller system type based on the layout's type if it exists
-    if addon.default_controller_layouts[layout] and addon.default_controller_layouts[layout].layout_type then
-        addon.controller_system = addon.default_controller_layouts[layout].layout_type
-        addon:update_controller_image()
-    else
-        addon.controller_system = nil
-    end
-
     keyui_settings.key_bind_settings_controller.currentboard = layout
     wipe(keyui_settings.layout_current_controller)
     keyui_settings.layout_current_controller[layout] = addon.default_controller_layouts[layout]
+    addon:SyncControllerSystem()
     addon:refresh_layouts()
 end
 
@@ -2206,17 +2199,10 @@ function addon:select_custom_controller_layout(name, layout)
         addon:discard_controller_changes()
     end
 
-    -- Set the controller system type based on the layout's type if it exists
-    if layout.layout_type then
-        addon.controller_system = layout.layout_type
-        addon:update_controller_image()
-    else
-        addon.controller_system = nil
-    end
-
     -- Same bookkeeping as the default-layout selector; RenameLayout follows currentboard.
     keyui_settings.key_bind_settings_controller.currentboard = name
     wipe(keyui_settings.layout_current_controller)
     keyui_settings.layout_current_controller[name] = layout
+    addon:SyncControllerSystem()
     addon:refresh_layouts()
 end
