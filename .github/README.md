@@ -82,7 +82,7 @@ KeyUI integrates seamlessly with popular addons, including:
 - **MoErgo:** Glove80  
 
 ### **Mouse Pre-Made Layouts**  
-- Side-button layouts with 3, 4, 5, 6, 9, 12 or 14 buttons, plus a circular one, to match gaming mice from **Razer**, **Corsair**, **Logitech**, **Steelseries**, **EVGA**, **Redragon**, and **HyperX**.  
+- Side-button layouts with 2, 4, 5, 6, 9, 12 or 14 buttons, plus a circular one, to match gaming mice from **Razer**, **Corsair**, **Logitech**, **Steelseries**, **EVGA**, **Redragon**, and **HyperX**.  
 
 ### **Controller Layouts**  
 - Layouts for **Xbox**, **PS4**, **PS5**, and **Steam Deck** controllers.  

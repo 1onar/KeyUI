@@ -1951,7 +1951,7 @@ function addon:mouse_layout_selector()
         ["Layout_3x2"] = "6 Buttons",
         ["Layout_1+2x2"] = "5 Buttons",
         ["Layout_2x2"] = "4 Buttons",
-        ["Layout_2x1"] = "3 Buttons",
+        ["Layout_2x1"] = "2 Buttons",
         ["Layout_Circle"] = "Circle",
     }
 
