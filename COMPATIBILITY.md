@@ -19,12 +19,12 @@ Its build number only looks like Classic. Code that follows the *client* therefo
 ### Local API Snapshots Used for Compatibility Validation
 
 `API/` (gitignored) holds one Blizzard UI source snapshot per client, used as source-of-truth
-during compatibility audits. Last refreshed 2026-12-18:
+during compatibility audits. Last refreshed 2026-12-26:
 
 | Folder | Client | Build | `_resources` build |
 |---|---|---|---|
-| `API/retail` | Retail | 12.1.7.71535 | 12.1.7 (71263) |
-| `API/forever` | Forever | 1.60.1.71542 | 1.60.1 (71139) |
+| `API/retail` | Retail | 12.1.7.71586 | 12.1.7 (71263) |
+| `API/forever` | Forever | 1.60.1.71619 | 1.60.1 (71139) |
 | `API/mists` | MoP Classic | 5.5.4.71317 | 5.5.4 (69155) |
 | `API/anniversary` | Anniversary | 2.5.6.71321 | 2.5.6 (68575) |
 | `API/classic_era` | Classic Era | 1.15.9.71313 | 1.15.9 (69109) |
@@ -64,6 +64,30 @@ then update the table above. `check` exits 1 when an upstream interface version 
 The **API Watch** workflow (`.github/workflows/api-watch.yml`) runs `check` every Monday and
 opens one issue per missing interface version. To track another client (a PTR,
 `classic_titan`, a Forever PTR after launch), add a line to `FLAVORS` in `tools/update-api.sh`.
+
+#### PTR preview (checked 2026-12-26)
+
+The PTRs are not tracked in `FLAVORS`, and `KeyUI.toc` lists only live interface versions; API
+Watch reports 120200 and 16002 once they go live. Checked against wow-ui-source `ptr2`
+(12.2.0.71601, resources 71509) and `forever_ptr` (1.60.2.71567, resources 71567); a later
+check only needs the diff from these builds:
+
+- Every `C_X.Y` call in KeyUI and every name in `tools/luacheck/wow_globals.lua` exists on both
+  PTRs outside `Blizzard_Deprecated*`. No function or event KeyUI uses was removed
+  (`SimpleAnimVertexColorAPI` was only renamed; KeyUI does not animate vertex colors).
+- 12.2 adds **secret capabilities**: a secret value carries `SecretCaps` (`Scalar`, `Format`,
+  `Toggle`, `Color`, `Asset`, `Index`, see `SecretTagConstantsDocumentation.lua`), and sinks
+  such as `SetAlpha`, `SetVertexColor`, `SetDesaturation`, `SetTexture`, `SetAtlas` and
+  `Cooldown:SetSwipeColor` accept a secret argument only with the capability they name in
+  `SecretArgumentsRequiredCaps`. Whether a value is secret is still decided by `SecretWhen*`
+  and `SecretReturns`. Among KeyUI's calls those are the same five as on live
+  (`C_ActionBar.GetActionCharges`, `GetActionCooldown`, `GetActionDisplayCount`,
+  `GetActionLossOfControlCooldownInfo`, `C_Spell.GetSpellCooldown`), and KeyUI hands their
+  values only to `SetText` and `SetCooldownFromDurationObject` or tests them inside `pcall`.
+  Neither is affected.
+- `C_Spell.GetSpellTexture`, `IsSpellHarmful` and `IsSpellHelpful` gained `SecretCaps` with
+  policy `Unconditional` but no `SecretWhen*`: called with a plain spell ID they still return
+  plain values.
 
 ## Version Detection System
 
