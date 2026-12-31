@@ -575,7 +575,12 @@ function addon:UpdateButtonFlash(button)
     end
 
     button.flashing = shouldFlash
-    if not shouldFlash then
+    if shouldFlash then
+        -- The ticker rests while no key flashes.
+        if addon.open and addon.flash_frame then
+            addon.flash_frame:Show()
+        end
+    else
         button.flash_texture:Hide()
     end
 end
@@ -586,7 +591,8 @@ end
 
 -- OnUpdate ticker that toggles the flash texture at FLASH_CYCLE intervals.
 -- Like the range poller, the frame stays hidden while KeyUI is closed so its handler is
--- not called every frame for nothing; addon:on_open_state_changed shows it again.
+-- not called every frame for nothing; addon:on_open_state_changed shows it again. It also
+-- hides itself once it finds no key flashing, until addon:UpdateButtonFlash starts one.
 do
     local flashTime = 0
     local flashOn   = false
@@ -597,6 +603,7 @@ do
             else
                 button.flash_texture:Hide()
             end
+            return true
         end
     end
 
@@ -614,7 +621,11 @@ do
         flashTime = 0
         flashOn = not flashOn
 
-        addon:ForEachKey(set_flash, false, flashOn)
+        if addon:ForEachKey(set_flash, false, flashOn) == 0 then
+            -- The next flash starts with the texture coming on.
+            flashOn = false
+            self:Hide()
+        end
     end)
 end
 

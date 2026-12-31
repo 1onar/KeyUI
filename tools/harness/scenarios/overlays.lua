@@ -179,9 +179,26 @@ T.case("attack flash", function()
     S.actions[1].current = nil
     update("PLAYER_LEAVE_COMBAT")
     T.check(one.flashing == false and not one.flash_texture:IsShown(), "the flash goes on after the attack")
+    -- With no key flashing the ticker rests, and wakes when one starts again.
+    H.frame(0.4)
+    T.check(not addon.flash_frame:IsShown(), "the flash ticker runs with nothing to flash")
     S.actions[1].attack, S.actions[1].autorepeat = nil, true
     update("START_AUTOREPEAT_SPELL")
     T.check(one.flashing == true, "an auto-repeat action does not flash")
+    T.check(addon.flash_frame:IsShown(), "the flash ticker sleeps through a flash")
+    H.frame(0.4)
+    T.check(one.flash_texture:IsShown(), "a flash does not start with its texture")
+    H.frame(0.4)
+    T.check(not one.flash_texture:IsShown() and addon.flash_frame:IsShown(), "a flash does not go off again")
+    -- Closing and opening leaves it running for a key that still flashes.
+    addon:hide_all_frames()
+    H.frame(0.4)
+    T.check(not addon.flash_frame:IsShown(), "the flash ticker runs with KeyUI closed")
+    T.open()
+    H.frame(0.4)
+    H.frame(0.4)
+    T.check(addon.flash_frame:IsShown() and one.flashing == true, "after reopening the flash is %s, its ticker %s",
+        tostring(one.flashing), tostring(addon.flash_frame:IsShown()))
     keyui_settings.show_attack_flash = false
     update("ACTIONBAR_UPDATE_STATE")
     T.check(one.flashing == false, "the flash runs with its setting off")
