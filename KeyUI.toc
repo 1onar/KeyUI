@@ -29,6 +29,7 @@ Frames\Mouse.lua
 Frames\Controller.lua
 Frames\Controls.lua
 Core.lua
+Core\Bindings.lua
 Core\Overlays.lua
 Core\Keys.lua
 Core\Input.lua
