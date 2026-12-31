@@ -145,6 +145,24 @@ local function set_binding_and_save(key, command)
     return true
 end
 
+-- Shows `icon` in front of the text of a menu entry; nothing without an icon.
+local function add_menu_icon(entry, icon)
+    if not icon then
+        return
+    end
+    entry:AddInitializer(function(button)
+        local iconTexture = button:AttachTexture()
+        iconTexture:SetSize(16, 16)
+        iconTexture:SetPoint("LEFT", button, "LEFT", 4, 0)
+        iconTexture:SetTexture(icon)
+
+        if button.fontString then
+            button.fontString:ClearAllPoints()
+            button.fontString:SetPoint("LEFT", iconTexture, "RIGHT", 4, 0)
+        end
+    end)
+end
+
 -- Helper function: Build spells submenu
 local function build_spells_submenu(parentMenu, target)
     -- Guard: Ensure addon.spells is loaded
@@ -210,20 +228,7 @@ local function build_spells_submenu(parentMenu, target)
                     end
                 end)
 
-                -- Add icon via initializer
-                if spell_icon then
-                    spellButton:AddInitializer(function(button, description, menu)
-                        local iconTexture = button:AttachTexture()
-                        iconTexture:SetSize(16, 16)
-                        iconTexture:SetPoint("LEFT", button, "LEFT", 4, 0)
-                        iconTexture:SetTexture(spell_icon)
-
-                        if button.fontString then
-                            button.fontString:ClearAllPoints()
-                            button.fontString:SetPoint("LEFT", iconTexture, "RIGHT", 4, 0)
-                        end
-                    end)
-                end
+                add_menu_icon(spellButton, spell_icon)
             end
             end  -- Close the new 'if spell_id then' block
         end
@@ -261,19 +266,7 @@ local function build_spells_submenu(parentMenu, target)
             end
         end)
 
-        if acIcon then
-            acButton:AddInitializer(function(button, description, menu)
-                local iconTexture = button:AttachTexture()
-                iconTexture:SetSize(16, 16)
-                iconTexture:SetPoint("LEFT", button, "LEFT", 4, 0)
-                iconTexture:SetTexture(acIcon)
-
-                if button.fontString then
-                    button.fontString:ClearAllPoints()
-                    button.fontString:SetPoint("LEFT", iconTexture, "RIGHT", 4, 0)
-                end
-            end)
-        end
+        add_menu_icon(acButton, acIcon)
     end
 end
 
@@ -287,16 +280,13 @@ local function macro_limits()
     return account_max, character_max
 end
 
-local function build_macros_submenu(parentMenu, target)
-    local account_macro_max, character_macro_max = macro_limits()
-
-    -- General Macros (1-account_macro_max)
-    local generalMacroMenu = parentMenu:CreateButton("General Macro")
-    for i = 1, account_macro_max do
-        local macro_index = i
-        local title, icon, _ = GetMacroInfo(macro_index)
+-- The macros number `first` to `last` as entries of `menu`. Picking one puts the macro
+-- into the slot the key shows, or binds the key to it.
+local function add_macro_entries(menu, first, last, target)
+    for macro_index = first, last do
+        local title, icon = GetMacroInfo(macro_index)
         if title then
-            local macroButton = generalMacroMenu:CreateButton(title, function()
+            local macroButton = menu:CreateButton(title, function()
                 local actionSlot = target.slot
                 local key = target.key
                 local command = "Macro " .. title
@@ -318,68 +308,20 @@ local function build_macros_submenu(parentMenu, target)
                     print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r")
                 end
             end)
-
-            -- Add icon if available
-            if icon then
-                macroButton:AddInitializer(function(button, description, menu)
-                    local iconTexture = button:AttachTexture()
-                    iconTexture:SetSize(16, 16)
-                    iconTexture:SetPoint("LEFT", button, "LEFT", 4, 0)
-                    iconTexture:SetTexture(icon)
-
-                    if button.fontString then
-                        button.fontString:ClearAllPoints()
-                        button.fontString:SetPoint("LEFT", iconTexture, "RIGHT", 4, 0)
-                    end
-                end)
-            end
+            add_menu_icon(macroButton, icon)
         end
     end
+end
+
+local function build_macros_submenu(parentMenu, target)
+    local account_macro_max, character_macro_max = macro_limits()
+
+    -- General Macros (1-account_macro_max)
+    add_macro_entries(parentMenu:CreateButton("General Macro"), 1, account_macro_max, target)
 
     -- Player Macros (account_macro_max+1 to account_macro_max+character_macro_max)
-    local playerMacroMenu = parentMenu:CreateButton("Player Macro")
-    for i = account_macro_max + 1, account_macro_max + character_macro_max do
-        local macro_index = i
-        local title, icon, _ = GetMacroInfo(macro_index)
-        if title then
-            local macroButton = playerMacroMenu:CreateButton(title, function()
-                local actionSlot = target.slot
-                local key = target.key
-                local command = "Macro " .. title
-
-                if actionSlot then
-                    if addon:IsRetailActionMutationBlocked() then
-                        addon:WarnRetailActionMutationBlockedOnce()
-                        return
-                    end
-
-                    PickupMacro(macro_index)
-                    PlaceAction(actionSlot)
-                    ClearCursor()
-                    print("KeyUI: Bound Macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r (" .. target.binding_name .. ")")
-                else
-                    if not set_binding_and_save(key, command) then
-                        return
-                    end
-                    print("KeyUI: Bound macro |cffa335ee" .. title .. "|r to |cffff8000" .. key .. "|r")
-                end
-            end)
-
-            if icon then
-                macroButton:AddInitializer(function(button, description, menu)
-                    local iconTexture = button:AttachTexture()
-                    iconTexture:SetSize(16, 16)
-                    iconTexture:SetPoint("LEFT", button, "LEFT", 4, 0)
-                    iconTexture:SetTexture(icon)
-
-                    if button.fontString then
-                        button.fontString:ClearAllPoints()
-                        button.fontString:SetPoint("LEFT", iconTexture, "RIGHT", 4, 0)
-                    end
-                end)
-            end
-        end
-    end
+    add_macro_entries(parentMenu:CreateButton("Player Macro"), account_macro_max + 1,
+        account_macro_max + character_macro_max, target)
 end
 
 -- Walking all ~300 GetNumBindings() entries and allocating a table per binding is too

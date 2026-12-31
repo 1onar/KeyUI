@@ -978,6 +978,7 @@ MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 H.menu_actions = {}
 H.menu_checked = {}   -- entry text -> the function that says whether it is ticked
 H.menu_texts = {}
+H.menu_icons = {}     -- entry text -> the texture its initializer put in front of the text
 local MENU_TEXT_METHODS = { CreateButton = true, CreateCheckbox = true, CreateRadio = true, CreateTitle = true }
 -- What an initializer of a menu entry is handed: the entry's button, as the menu builds it.
 -- A menu description as a generator sees it. Every entry is recorded by its text in
@@ -997,11 +998,18 @@ local function menu_description(label)
                 if not menu_button then
                     menu_button = CreateFrame("Button", nil, UIParent)
                     menu_button.fontString = menu_button:CreateFontString()
-                    function menu_button:AttachTexture() return self:CreateTexture() end
+                    function menu_button:AttachTexture()
+                        self._attached = self:CreateTexture()
+                        return self._attached
+                    end
                 end
                 menu_button._entry = rawget(self, "_label")
+                menu_button._attached = nil
                 H.menu_initializers = (H.menu_initializers or 0) + 1
                 protected_call(text, menu_button, self, { Close = function() H.menu_closed = true end })
+                if menu_button._entry and menu_button._attached then
+                    H.menu_icons[menu_button._entry] = menu_button._attached:GetTexture()
+                end
                 return
             end
             if MENU_TEXT_METHODS[method] then

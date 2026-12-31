@@ -4,8 +4,12 @@ local T = ...
 local H, addon, S = T.H, T.addon, T.S
 
 S.macros.Burst = 135900
-S.macro_slots[1] = "Heal"       -- an account macro
-S.macro_slots[121] = "Burst"    -- a character macro
+S.macros.Mount = 135901
+S.macros.Trinket = 135902
+S.macro_slots[1] = "Heal"       -- account macros
+S.macro_slots[2] = "Mount"
+S.macro_slots[121] = "Burst"    -- character macros
+S.macro_slots[122] = "Trinket"
 T.login(T.settings())
 T.open()
 
@@ -130,6 +134,11 @@ T.case("a key without a binding", function()
     T.check(H.menu_texts.Spells and H.menu_texts.Macro and H.menu_texts.Interface and H.menu_texts.Unbind,
         "the key menu lacks one of Spells, Macro, Interface, Unbind")
     T.check((H.menu_initializers or 0) > 0, "no entry of the key menu has an icon")
+    for entry, icon in pairs({ Frostbolt = 135846, Fireball = 135812, Heal = 135907, Mount = 135901, Burst = 135900,
+        Trinket = 135902 }) do
+        T.check(H.menu_icons[entry] == icon, "%s has the icon %s in the menu, expected %d", entry,
+            tostring(H.menu_icons[entry]), icon)
+    end
     local mark = #H.printed
     pick("Frostbolt")
     T.check(S.bindings.Y == "Spell Frostbolt" and T.printed(mark, "Bound"), "Spells > Frostbolt binds %s", tostring(S.bindings.Y))
@@ -182,6 +191,14 @@ T.case("a key on an action slot", function()
     pick("Heal")
     T.check(S.actions[1] and S.actions[1].id == "Heal", "General Macro > Heal puts %s into slot 1",
         tostring(S.actions[1] and S.actions[1].id))
+    -- Not the first macro of its list.
+    for _, name in ipairs({ "Mount", "Trinket" }) do
+        right_click(key)
+        local mark = #H.printed
+        pick(name)
+        T.check(S.actions[1] and S.actions[1].id == name and S.cursor == nil and T.printed(mark, "Bound Macro"),
+            "%s puts %s into slot 1", name, tostring(S.actions[1] and S.actions[1].id))
+    end
 end)
 
 T.case("display-only keys", function()
