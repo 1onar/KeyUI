@@ -481,6 +481,22 @@ T.case("the name dialog of the layout editor", function()
         "saved: dialog %s, layout %s, window %s, locked %s", tostring(dialog:IsShown()),
         tostring(keyui_settings.layout_edited_mouse.Named ~= nil), tostring(controls:IsShown()), tostring(addon.mouse_locked))
 
+    -- Enter in the box is the Save button: it refuses an empty name and saves a good one.
+    open_controls("mouse")
+    controls.edit_layout_button:Click()
+    addon.edit_layout_dialog.save_button:Click()
+    mark = #H.printed
+    H.run_script(dialog.input_box, "OnEnterPressed")
+    T.check(dialog:IsShown() and keyui_settings.layout_edited_mouse[""] == nil and #H.printed > mark,
+        "Enter on an empty name: dialog %s", tostring(dialog:IsShown()))
+    dialog.input_box:SetText("By Enter")
+    H.run_script(dialog.input_box, "OnEnterPressed")
+    H.flush()
+    T.check(not dialog:IsShown() and keyui_settings.layout_edited_mouse["By Enter"] ~= nil and controls:IsShown()
+        and addon.mouse_locked ~= false and next(keyui_settings.layout_current_mouse) == "By Enter",
+        "Enter: dialog %s, layout %s, window %s, locked %s", tostring(dialog:IsShown()),
+        tostring(keyui_settings.layout_edited_mouse["By Enter"] ~= nil), tostring(controls:IsShown()), tostring(addon.mouse_locked))
+
     -- The frame being edited wears its edit border: from Edit Layout on, through the name
     -- dialog and back, until the edit is saved or given up.
     for _, entry in ipairs({ { "keyboard", "keyboard_frame" }, { "mouse", "mouse_image" }, { "controller", "controller_frame" } }) do

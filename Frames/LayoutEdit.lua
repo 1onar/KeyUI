@@ -111,7 +111,7 @@ function addon:create_name_input_dialog()
         point = { "BOTTOMRIGHT", name_input_frame, "BOTTOM", -10, 20 },
     })
 
-    name_input_frame.save_button:SetScript("OnClick", function()
+    local function save_named_layout()
         local layout_name = name_input_frame.input_box:GetText()
 
         local saved = false
@@ -136,7 +136,11 @@ function addon:create_name_input_dialog()
         if addon.controls_frame then
             addon.controls_frame:Show()
         end
-    end)
+    end
+
+    -- Enter in the box saves, as it does in the rename and copy popups.
+    name_input_frame.save_button:SetScript("OnClick", save_named_layout)
+    name_input_frame.input_box:SetScript("OnEnterPressed", save_named_layout)
 
     -- Cancel Button
     name_input_frame.cancel_button = addon:CreateStyledButton(name_input_frame, {
