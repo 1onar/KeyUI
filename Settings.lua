@@ -12,7 +12,11 @@ local function register_proxy(variable, var_type, name, default, get, set)
     return Settings.RegisterProxySetting(category, variable, var_type, name, default, get, set)
 end
 
--- Hands every setting of the panel its current value, after a reset.
+-- Hands every setting of the panel its current value, after a reset. The value is the one
+-- the setting has already, so the client does not call the setter again (no second
+-- "Minimap button enabled" and the like), but it does tell the open panel to redraw the
+-- control: SettingMixin:ApplyValue compares before it sets and always ends with
+-- TriggerValueChanged (Blizzard_Settings_Shared/Blizzard_Setting.lua, all five clients).
 function addon:RefreshSettingsPanel()
     for _, entry in ipairs(panel_settings) do
         Settings.SetValue(entry[1], entry[2]())
