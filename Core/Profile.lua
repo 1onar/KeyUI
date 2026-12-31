@@ -640,6 +640,10 @@ function addon:ImportLayoutString(layout_type, serialized)
 
     local unique_name = ensure_unique_layout_name(container, base_name, layout_type)
     container[unique_name] = deep_copy(payload.layout)
+    if layout_type == "controller" then
+        -- Without a family the layout menu would not list what was just imported.
+        addon:EnsureControllerFamily(container[unique_name])
+    end
     addon:SetCurrentLayout(layout_type, unique_name, container[unique_name])
 
     local selector_field = meta.selector

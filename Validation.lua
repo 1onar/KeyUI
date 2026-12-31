@@ -257,16 +257,30 @@ local LAYOUT_BUCKETS = {
     "layout_current_keyboard", "layout_current_mouse", "layout_current_controller",
 }
 
+-- A controller layout names its family (layout_type): the picture and the glyphs go by
+-- it, and the layout menu lists only custom layouts that name one. A layout that names
+-- none, from a string written by hand or by an old version, gets "generic", the family
+-- without a picture that saving a layout on no family writes (capture_controller_layout).
+function addon:EnsureControllerFamily(layout_data)
+    if layout_data.layout_type == nil then
+        layout_data.layout_type = "generic"
+    end
+end
+
 -- Called at login and after a profile import, once the layout tables exist.
 function addon:RepairSavedLayouts(settings)
     for _, bucket_name in ipairs(LAYOUT_BUCKETS) do
         local bucket = settings[bucket_name]
         if type(bucket) == "table" then
+            local controller = bucket_name:find("controller", 1, true) ~= nil
             for name, layout_data in pairs(bucket) do
                 if type(layout_data) ~= "table" then
                     bucket[name] = nil
                 else
                     repair_layout_rows(layout_data)
+                    if controller then
+                        addon:EnsureControllerFamily(layout_data)
+                    end
                 end
             end
         end

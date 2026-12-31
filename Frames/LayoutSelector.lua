@@ -170,8 +170,9 @@ local function create_layout_selector(device)
         local custom_layouts = keyui_settings[info.layout_edited]
         if type(custom_layouts) == "table" then
             for layout_name, layout_data in pairs(custom_layouts) do
-                -- A controller layout names its family (layout_type); one that does not
-                -- cannot be drawn and is left out.
+                -- A controller layout names its family (layout_type). An import and
+                -- the login give one to a layout without (addon:EnsureControllerFamily),
+                -- so this only leaves out a table that came in another way.
                 if device ~= "controller" or layout_data.layout_type then
                     add_custom_layout(rootDescription, layout_name, layout_data)
                 end

@@ -3,7 +3,13 @@
 local T = ...
 local H, addon = T.H, T.addon
 
-T.login(T.settings())
+-- A controller layout saved without a family, as a string written by hand left it.
+local saved = T.settings()
+saved.layout_edited_controller = {
+    ["Old Pad"] = { { "PADDUP", -40, 100, 50, 50 }, { "PADDDOWN", 40, 100, 50, 50 } },
+    ["Deck Pad"] = { { "PADDUP", -40, 100, 50, 50 }, layout_type = "deck" },
+}
+T.login(saved)
 T.open()
 
 local function row(key, x) return { key, x or 6, -6, 60, 60, 50, 50 } end
@@ -70,6 +76,53 @@ T.case("controller family refused for the controller", function()
     local ok, err = addon:ImportLayoutString("controller", text)
     T.check(ok == false and tostring(err):find("layout_type is invalid", 1, true),
         "a controller layout of an unknown family: %s, %s", tostring(ok), tostring(err))
+end)
+
+-- The layout menu of the controller lists a custom layout by its family; one without gets
+-- "generic", at the import and for the layouts already saved.
+T.case("a controller layout without a family", function()
+    local edited = keyui_settings.layout_edited_controller
+    T.check(edited["Old Pad"].layout_type == "generic", "the saved layout has the family %s after the login",
+        tostring(edited["Old Pad"].layout_type))
+    T.check(edited["Deck Pad"].layout_type == "deck", "a saved layout lost its family: %s", tostring(edited["Deck Pad"].layout_type))
+    T.check(addon.controller_system == "xbox", "the built-in layout in use has the family %s", tostring(addon.controller_system))
+
+    local function pad(change)
+        return payload(function(d)
+            d.layoutType = "controller"
+            d.name = "Pad"
+            d.layout = { { "PADDUP", -40, 100, 50, 50 }, { "PADDDOWN", 40, 100, 50, 50 } }
+            if change then change(d) end
+        end)
+    end
+    local ok, err = addon:ImportLayoutString("controller", pad())
+    if T.check(ok == true, "not imported: %s", tostring(err)) then
+        T.check(edited.Pad and edited.Pad.layout_type == "generic", "the imported layout has the family %s",
+            tostring(edited.Pad and edited.Pad.layout_type))
+        T.check(next(keyui_settings.layout_current_controller) == "Pad" and addon.controller_system == "generic",
+            "the imported layout is not in use: %s, %s", tostring(next(keyui_settings.layout_current_controller)),
+            tostring(addon.controller_system))
+        T.check(T.key("controller", "PADDUP") and T.key("controller", "PADDDOWN"), "the imported keys are not on screen")
+    end
+    ok, err = addon:ImportLayoutString("controller", pad(function(d) d.name = "Pad DS5" d.layout.layout_type = "ds5" end))
+    T.check(ok == true and edited["Pad DS5"] and edited["Pad DS5"].layout_type == "ds5",
+        "a layout that names its family: %s, %s", tostring(ok), tostring(err))
+
+    addon:ToggleControlsFrame(addon.controller_frame, "controller")
+    H.open_dropdown(addon.controller_selector)
+    for _, name in ipairs({ "Old Pad", "Deck Pad", "Pad", "Pad DS5" }) do
+        T.check(H.menu_actions[name] ~= nil, "%s is not in the layout menu", name)
+    end
+    addon.controls_frame:Hide()
+
+    -- A keyboard layout gets no family.
+    local keyboard = next(keyui_settings.layout_current_keyboard)
+    T.check(addon:ImportLayoutString("keyboard", payload(function(d) d.name = "Plain" end)) == true
+        and keyui_settings.layout_edited_keyboard.Plain.layout_type == nil, "a keyboard layout got a family")
+    keyui_settings.layout_edited_keyboard.Plain = nil
+    addon:UseLayoutByName("keyboard", keyboard)
+    addon:UseLayoutByName("controller", "xbox")
+    addon:refresh_layouts()
 end)
 
 T.case("too many rows", function()
