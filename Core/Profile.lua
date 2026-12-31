@@ -929,186 +929,124 @@ function addon:ResetAddonSettings()
     print("KeyUI: Settings reset to defaults.")
 end
 
-StaticPopupDialogs["KEYUI_EXPORT_PROFILE"] = {
-    text = "Copy the profile string below to share your KeyUI configuration.",
-    button1 = CLOSE,
-    hasEditBox = true,
+-- The popups with an edit box differ in their text, their buttons and what they do with
+-- what was typed; the rest is filled in here.
+--   initial(data)   the text the box opens with (empty without it)
+--   select          that text is selected, to be copied or typed over
+--   accept(text, data, popup)   for a popup that takes text: runs on its first button and
+--                   on Enter. A true result keeps the popup open (StaticPopup_OnClick on
+--                   every client). Without it Enter only drops the focus.
+local function edit_box_popup(dialog)
+    local initial, select_text, accept = dialog.initial, dialog.select, dialog.accept
+    dialog.initial, dialog.select, dialog.accept = nil, nil, nil
+
+    dialog.hasEditBox = true
     -- Popups are pooled, and the client applies maxLetters only when a dialog sets it
     -- (GameDialog.lua, all five clients): without it, a limit left by a Blizzard dialog
     -- (24, 32, ...) would cut the text. 0 means no limit.
-    maxLetters = 0,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self)
+    dialog.maxLetters = dialog.maxLetters or 0
+    dialog.preferredIndex = 3
+    dialog.timeout = 0
+    dialog.whileDead = true
+    dialog.hideOnEscape = true
+
+    dialog.OnShow = function(self, data)
         local editBox = self.editBox or self.EditBox
         if not editBox then
             return
         end
-        local text, err = addon:GetProfileExportString()
-        if text then
-            editBox:SetText(text)
-        else
-            editBox:SetText(err or "Failed to generate profile string.")
-        end
+        editBox:SetText(initial and initial(data) or "")
         editBox:SetFocus()
-        editBox:HighlightText()
-    end,
-    EditBoxOnEscapePressed = function(self)
+        if select_text then
+            editBox:HighlightText()
+        end
+    end
+    dialog.EditBoxOnEscapePressed = function(self)
         self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        self:ClearFocus()
-    end,
-}
+    end
+    if accept then
+        dialog.EditBoxOnEnterPressed = function(self)
+            StaticPopup_OnClick(self:GetParent(), 1)
+        end
+        dialog.OnAccept = function(self, data)
+            local editBox = self.editBox or self.EditBox
+            return accept(editBox and editBox:GetText() or "", data, self)
+        end
+    else
+        dialog.EditBoxOnEnterPressed = function(self)
+            self:ClearFocus()
+        end
+    end
+    return dialog
+end
 
-StaticPopupDialogs["KEYUI_IMPORT_PROFILE"] = {
+StaticPopupDialogs["KEYUI_EXPORT_PROFILE"] = edit_box_popup({
+    text = "Copy the profile string below to share your KeyUI configuration.",
+    button1 = CLOSE,
+    select = true,
+    initial = function()
+        local text, err = addon:GetProfileExportString()
+        return text or err or "Failed to generate profile string."
+    end,
+})
+
+StaticPopupDialogs["KEYUI_IMPORT_PROFILE"] = edit_box_popup({
     text = "Paste a KeyUI profile string to import:",
     button1 = ACCEPT,
     button2 = CANCEL,
-    hasEditBox = true,
-    -- Popups are pooled, and the client applies maxLetters only when a dialog sets it
-    -- (GameDialog.lua, all five clients): without it, a limit left by a Blizzard dialog
-    -- (24, 32, ...) would cut the text. 0 means no limit.
-    maxLetters = 0,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self)
-        local editBox = self.editBox or self.EditBox
-        if not editBox then
-            return
-        end
-        editBox:SetText("")
-        editBox:SetFocus()
-    end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        StaticPopup_OnClick(self:GetParent(), 1)
-    end,
-    OnAccept = function(self)
-        local editBox = self.editBox or self.EditBox
-        local text = editBox and editBox:GetText() or ""
+    accept = function(text)
         local ok, err = addon:ImportProfileString(text)
         if not ok then
             print(("KeyUI: Import failed - %s"):format(err or "Unknown error"))
         end
     end,
-}
+})
 
-StaticPopupDialogs["KEYUI_EXPORT_LAYOUT"] = {
+StaticPopupDialogs["KEYUI_EXPORT_LAYOUT"] = edit_box_popup({
     text = "Copy the %s layout '%s' string below:",
     button1 = CLOSE,
-    hasEditBox = true,
-    -- Popups are pooled, and the client applies maxLetters only when a dialog sets it
-    -- (GameDialog.lua, all five clients): without it, a limit left by a Blizzard dialog
-    -- (24, 32, ...) would cut the text. 0 means no limit.
-    maxLetters = 0,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        if not editBox then
-            return
-        end
+    select = true,
+    initial = function(data)
+        return data and data.payload or "Failed to build layout string."
+    end,
+})
 
-        editBox:SetText(data and data.payload or "Failed to build layout string.")
-        editBox:SetFocus()
-        editBox:HighlightText()
-    end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        self:ClearFocus()
-    end,
-}
-
-StaticPopupDialogs["KEYUI_IMPORT_LAYOUT"] = {
+StaticPopupDialogs["KEYUI_IMPORT_LAYOUT"] = edit_box_popup({
     text = "Paste a %s layout string to import:",
     button1 = ACCEPT,
     button2 = CANCEL,
-    hasEditBox = true,
-    -- Popups are pooled, and the client applies maxLetters only when a dialog sets it
-    -- (GameDialog.lua, all five clients): without it, a limit left by a Blizzard dialog
-    -- (24, 32, ...) would cut the text. 0 means no limit.
-    maxLetters = 0,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        if not editBox then
-            return
-        end
-
-        editBox:SetText("")
-        editBox:SetFocus()
-    end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        StaticPopup_OnClick(self:GetParent(), 1)
-    end,
-    OnAccept = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        local text = editBox and editBox:GetText() or ""
+    accept = function(text, data)
         local layout_type = data and data.layoutType or "keyboard"
         local ok, err = addon:ImportLayoutString(layout_type, text)
         if not ok then
             print(("KeyUI: Layout import failed - %s"):format(err or "Unknown error"))
         end
     end,
-}
+})
 
-StaticPopupDialogs["KEYUI_LAYOUT_RENAME"] = {
+StaticPopupDialogs["KEYUI_LAYOUT_RENAME"] = edit_box_popup({
     text = "Enter a new name for this layout:",
     button1 = SAVE,
     button2 = CANCEL,
-    hasEditBox = true,
-    -- Set for the same reason as on the import/export popups; names may be this long.
+    -- Names may be this long.
     maxLetters = MAX_LAYOUT_NAME_LENGTH,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        if not editBox then return end
-        editBox:SetText(data and data.layoutName or "")
-        editBox:HighlightText()
-        editBox:SetFocus()
+    select = true,
+    initial = function(data)
+        return data and data.layoutName or ""
     end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        StaticPopup_OnClick(self:GetParent(), 1)
-    end,
-    OnAccept = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        local new_name = editBox and editBox:GetText() or ""
+    accept = function(new_name, data, popup)
         local layout_type = data and data.layoutType or "keyboard"
         local old_name = data and data.layoutName or ""
         local ok, err = addon:RenameLayout(layout_type, old_name, new_name)
         if not ok then
             print(("KeyUI: Unable to rename layout - %s"):format(err or "Unknown error"))
-            -- Truthy keeps the popup up (StaticPopup_OnClick on every client), with the
-            -- name still in it; it used to close and the name had to be typed again.
+            -- The popup stays, with the name still in it; it used to close and the name
+            -- had to be typed again.
             return true
-        else
-            self:Hide()
         end
+        popup:Hide()
     end,
-}
+})
 
 -- Asked by addon:CheckLayoutSaveName. The client formats the text with the device label
 -- and the layout name as arguments, so a "%" in the name is harmless.
@@ -1137,20 +1075,14 @@ StaticPopupDialogs["KEYUI_LAYOUT_OVERWRITE"] = {
     end,
 }
 
-StaticPopupDialogs["KEYUI_LAYOUT_COPY"] = {
+StaticPopupDialogs["KEYUI_LAYOUT_COPY"] = edit_box_popup({
     text = "Enter a name for the copied layout:",
     button1 = ACCEPT,
     button2 = CANCEL,
-    hasEditBox = true,
-    -- Set for the same reason as on the import/export popups; names may be this long.
+    -- Names may be this long.
     maxLetters = MAX_LAYOUT_NAME_LENGTH,
-    preferredIndex = 3,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    OnShow = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        if not editBox then return end
+    select = true,
+    initial = function(data)
         local base = data and data.layoutName and (data.layoutName .. " Copy") or "New Layout"
         local layout_type = data and data.layoutType or "keyboard"
         local container = get_layout_container(layout_type) or {}
@@ -1161,20 +1093,9 @@ StaticPopupDialogs["KEYUI_LAYOUT_COPY"] = {
         if #normalized_base > MAX_LAYOUT_NAME_LENGTH then
             normalized_base = normalized_base:sub(1, MAX_LAYOUT_NAME_LENGTH)
         end
-        local suggestion = ensure_unique_layout_name(container, normalized_base, layout_type)
-        editBox:SetText(suggestion)
-        editBox:HighlightText()
-        editBox:SetFocus()
+        return ensure_unique_layout_name(container, normalized_base, layout_type)
     end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEnterPressed = function(self)
-        StaticPopup_OnClick(self:GetParent(), 1)
-    end,
-    OnAccept = function(self, data)
-        local editBox = self.editBox or self.EditBox
-        local new_name = editBox and editBox:GetText() or ""
+    accept = function(new_name, data, popup)
         local layout_type = data and data.layoutType or "keyboard"
         local source_name = data and data.layoutName or ""
         local ok, err = addon:CopyLayout(layout_type, source_name, new_name)
@@ -1182,8 +1103,7 @@ StaticPopupDialogs["KEYUI_LAYOUT_COPY"] = {
             print(("KeyUI: Unable to copy layout - %s"):format(err or "Unknown error"))
             -- As for the rename: the popup stays, with the name still in it.
             return true
-        else
-            self:Hide()
         end
+        popup:Hide()
     end,
-}
+})
