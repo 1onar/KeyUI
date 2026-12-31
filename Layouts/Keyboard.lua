@@ -3974,3 +3974,85 @@ addon.default_keyboard_layouts = {
     },
     --
 }
+
+-- The built-in layouts as the layout menu of the Controls window lists them. An entry is
+-- a layout, or a submenu { title, entry, ... }.
+addon.keyboard_layout_menu = {
+    { "ISO",
+        { "AZERTY", "AZERTY_100%", "AZERTY_96%", "AZERTY_80%", "AZERTY_75%", "AZERTY_60%", "AZERTY_1800", "AZERTY_HALF", "AZERTY_PRIMARY" },
+        { "QWERTZ", "QWERTZ_100%", "QWERTZ_96%", "QWERTZ_80%", "QWERTZ_75%", "QWERTZ_60%", "QWERTZ_1800", "QWERTZ_HALF", "QWERTZ_PRIMARY" },
+    },
+    { "ANSI",
+        { "QWERTY", "QWERTY_100%", "QWERTY_96%", "QWERTY_80%", "QWERTY_75%", "QWERTY_60%", "QWERTY_1800", "QWERTY_HALF", "QWERTY_PRIMARY" },
+    },
+    { "DVORAK",
+        { "Left Hand", "DVORAK_LEFT_100%", "DVORAK_LEFT_PRIMARY" },
+        { "Right Hand", "DVORAK_RIGHT_100%", "DVORAK_RIGHT_PRIMARY" },
+        { "Standard", "DVORAK_100%", "DVORAK_PRIMARY" },
+    },
+    { "Razer", "Tartarus_v1", "Tartarus_v2" },
+    { "Logitech", "G13" },
+    { "Azeron",
+        { "Cyborg", { "Left", "Cyborg_Left" }, { "Right", "Cyborg_Right" } },
+        { "Cyborg II", { "Left", "Cyborg_II_Left" }, { "Right", "Cyborg_II_Right" } },
+        { "Keyzen", { "Left", "Keyzen_Left" }, { "Right", "Keyzen_Right" } },
+        { "Cyro", { "Left", "Cyro_Left" }, { "Right", "Cyro_Right" } },
+    },
+    { "ZSA", "Moonlander_MK_I" },
+    { "MoErgo", "Glove_80" },
+}
+
+-- What a built-in layout is called in that menu.
+addon.keyboard_layout_names = {
+    ["QWERTZ_100%"] = "QWERTZ 100%",
+    ["QWERTZ_96%"] = "QWERTZ 96%",
+    ["QWERTZ_80%"] = "QWERTZ 80%",
+    ["QWERTZ_75%"] = "QWERTZ 75%",
+    ["QWERTZ_60%"] = "QWERTZ 60%",
+    ["QWERTZ_1800"] = "QWERTZ 1800",
+    ["QWERTZ_HALF"] = "QWERTZ Half",
+    ["QWERTZ_PRIMARY"] = "QWERTZ Primary",
+
+    ["AZERTY_100%"] = "AZERTY 100%",
+    ["AZERTY_96%"] = "AZERTY 96%",
+    ["AZERTY_80%"] = "AZERTY 80%",
+    ["AZERTY_75%"] = "AZERTY 75%",
+    ["AZERTY_60%"] = "AZERTY 60%",
+    ["AZERTY_1800"] = "AZERTY 1800",
+    ["AZERTY_HALF"] = "AZERTY Half",
+    ["AZERTY_PRIMARY"] = "AZERTY Primary",
+
+    ["QWERTY_100%"] = "QWERTY 100%",
+    ["QWERTY_96%"] = "QWERTY 96%",
+    ["QWERTY_80%"] = "QWERTY 80%",
+    ["QWERTY_75%"] = "QWERTY 75%",
+    ["QWERTY_60%"] = "QWERTY 60%",
+    ["QWERTY_1800"] = "QWERTY 1800",
+    ["QWERTY_HALF"] = "QWERTY Half",
+    ["QWERTY_PRIMARY"] = "QWERTY Primary",
+
+    ["DVORAK_100%"] = "DVORAK 100%",
+    ["DVORAK_PRIMARY"] = "DVORAK Primary",
+    ["DVORAK_RIGHT_100%"] = "DVORAK 100%",
+    ["DVORAK_RIGHT_PRIMARY"] = "DVORAK Primary",
+    ["DVORAK_LEFT_100%"] = "DVORAK 100%",
+    ["DVORAK_LEFT_PRIMARY"] = "DVORAK Primary",
+
+    ["Tartarus_v1"] = "Tartarus v1",
+    ["Tartarus_v2"] = "Tartarus v2",
+
+    ["Cyborg_Left"] = "Cyborg (Left)",
+    ["Cyborg_Right"] = "Cyborg (Right)",
+    ["Cyborg_II_Left"] = "Cyborg II (Left)",
+    ["Cyborg_II_Right"] = "Cyborg II (Right)",
+    ["Keyzen_Left"] = "Keyzen (Left)",
+    ["Keyzen_Right"] = "Keyzen (Right)",
+    ["Cyro_Left"] = "Cyro (Left)",
+    ["Cyro_Right"] = "Cyro (Right)",
+
+    ["Moonlander_MK_I"] = "Moonlander Mark I",
+
+    ["Glove_80"] = "Glove 80",
+
+    ["G13"] = "G13",
+}

@@ -145,7 +145,7 @@ addon.internal = {}
 --   label                 for messages ("Keyboard")
 --   keys, frame, ...      fields of the addon table: the key buttons on screen, the frame
 --                         that is shown and hidden, the edit state, the layout dropdown,
---                         the built-in layouts
+--                         the built-in layouts, how the layout menu lists and names them
 --   create_frame, ...     methods of the addon: the one that builds the frame, the one
 --                         that reads the keys on screen as the rows of a layout
 --   show, layout_*, ...   keys of keyui_settings
@@ -157,6 +157,7 @@ addon.DEVICES = {
         keys = "keys_keyboard", frame = "keyboard_frame", visible = "is_keyboard_visible",
         locked = "keyboard_locked", edited = "keys_keyboard_edited",
         selector = "keyboard_selector", defaults = "default_keyboard_layouts",
+        layout_menu = "keyboard_layout_menu", layout_names = "keyboard_layout_names",
         show = "show_keyboard", layout_current = "layout_current_keyboard",
         layout_edited = "layout_edited_keyboard", keybind = "key_bind_settings_keyboard",
         position = "keyboard_position", default_x = -300,
@@ -167,6 +168,7 @@ addon.DEVICES = {
         keys = "keys_mouse", frame = "mouse_image", visible = "is_mouse_visible",
         locked = "mouse_locked", edited = "keys_mouse_edited",
         selector = "mouse_selector", defaults = "default_mouse_layouts",
+        layout_menu = "mouse_layout_menu", layout_names = "mouse_layout_names",
         show = "show_mouse", layout_current = "layout_current_mouse",
         layout_edited = "layout_edited_mouse", keybind = "key_bind_settings_mouse",
         position = "mouse_position", default_x = 450,
@@ -177,6 +179,7 @@ addon.DEVICES = {
         keys = "keys_controller", frame = "controller_frame", visible = "is_controller_visible",
         locked = "controller_locked", edited = "keys_controller_edited",
         selector = "controller_selector", defaults = "default_controller_layouts",
+        layout_menu = "controller_layout_menu", layout_names = "controller_layout_names",
         show = "show_controller", layout_current = "layout_current_controller",
         layout_edited = "layout_edited_controller", keybind = "key_bind_settings_controller",
         position = "controller_position", default_x = 0,

@@ -88,6 +88,128 @@ for _, entry in ipairs(DEVICES) do
     end)
 end
 
+-- The entries of a layout menu in the order the generator makes them, each with the titles
+-- of the submenus above it ("Azeron > Cyro > Left > Cyro (Left)"), and the small buttons
+-- of the custom entries by the text of their entry.
+local function menu_in_order(selector)
+    local lines, crosses = {}, {}
+    local function description(path)
+        return setmetatable({}, { __index = function(_, method)
+            return function(_, text)
+                local here = path
+                if method == "CreateButton" or method == "CreateTitle" then
+                    here = (path and path .. " > " or "") .. tostring(text)
+                    lines[#lines + 1] = here
+                elseif method == "AddInitializer" then
+                    -- The stand-in notes the gear and the cross it attaches, in that order.
+                    local entry_button = CreateFrame("Button", nil, UIParent)
+                    entry_button._entry = path
+                    local before = #H.menu_utility_buttons
+                    text(entry_button, { ForceOpenSubmenu = function() end }, { Close = function() end })
+                    local cross = H.menu_utility_buttons[before + 2]
+                    crosses[path] = cross and cross.button
+                end
+                return description(here)
+            end
+        end })
+    end
+    selector._menu_generator(selector, description(nil))
+    return lines, crosses
+end
+
+T.case("the layout menus in order", function()
+    local function menu_of(device, frame_field)
+        if addon.controls_frame and addon.controls_frame:IsShown() then addon.controls_frame:Hide() end
+        addon:ToggleControlsFrame(addon[frame_field], device)
+        return menu_in_order(addon[device .. "_selector"])
+    end
+    local function expect(lines, from, wanted, what)
+        local got = table.concat(lines, " | ", from, math.min(#lines, from + #wanted - 1))
+        T.check(got == table.concat(wanted, " | "), "%s reads: %s", what, got)
+    end
+
+    local lines = menu_of("mouse", "mouse_image")
+    expect(lines, 1, { "Default Layouts", "14 Buttons", "12 Buttons", "9 Buttons", "6 Buttons", "5 Buttons",
+        "4 Buttons", "2 Buttons", "Circle", "Custom Layouts", "Import Layout" }, "the mouse menu")
+    T.check(#lines == 11, "the mouse menu has %d entries", #lines)
+
+    lines = menu_of("controller", "controller_frame")
+    expect(lines, 1, { "Default Layouts", "Xbox", "Playstation 4", "Playstation 5", "Steam Deck", "Custom Layouts",
+        "Import Layout" }, "the controller menu")
+
+    lines = menu_of("keyboard", "keyboard_frame")
+    local top, at = {}, {}
+    for i, line in ipairs(lines) do
+        if not line:find(" > ", 1, true) then top[#top + 1] = line end
+        at[line] = at[line] or i
+    end
+    expect(top, 1, { "Default Layouts", "ISO", "ANSI", "DVORAK", "Razer", "Logitech", "Azeron", "ZSA", "MoErgo",
+        "Custom Layouts", "Import Layout" }, "the keyboard menu, top level")
+    expect(lines, at["ISO"], { "ISO", "ISO > AZERTY", "ISO > AZERTY > AZERTY 100%", "ISO > AZERTY > AZERTY 96%" },
+        "ISO")
+    expect(lines, at["ISO > QWERTZ"], { "ISO > QWERTZ", "ISO > QWERTZ > QWERTZ 100%", "ISO > QWERTZ > QWERTZ 96%",
+        "ISO > QWERTZ > QWERTZ 80%", "ISO > QWERTZ > QWERTZ 75%", "ISO > QWERTZ > QWERTZ 60%",
+        "ISO > QWERTZ > QWERTZ 1800", "ISO > QWERTZ > QWERTZ Half", "ISO > QWERTZ > QWERTZ Primary", "ANSI",
+        "ANSI > QWERTY" }, "QWERTZ")
+    expect(lines, at["DVORAK"], { "DVORAK", "DVORAK > Left Hand", "DVORAK > Left Hand > DVORAK 100%",
+        "DVORAK > Left Hand > DVORAK Primary", "DVORAK > Right Hand", "DVORAK > Right Hand > DVORAK 100%",
+        "DVORAK > Right Hand > DVORAK Primary", "DVORAK > Standard", "DVORAK > Standard > DVORAK 100%",
+        "DVORAK > Standard > DVORAK Primary", "Razer", "Razer > Tartarus v1", "Razer > Tartarus v2", "Logitech",
+        "Logitech > G13", "Azeron", "Azeron > Cyborg", "Azeron > Cyborg > Left", "Azeron > Cyborg > Left > Cyborg (Left)",
+        "Azeron > Cyborg > Right", "Azeron > Cyborg > Right > Cyborg (Right)", "Azeron > Cyborg II" }, "DVORAK to Azeron")
+    local families = {}
+    for _, line in ipairs(lines) do
+        local family = line:match("^Azeron > ([^>]+)$")
+        if family then families[#families + 1] = family end
+    end
+    expect(families, 1, { "Cyborg", "Cyborg II", "Keyzen", "Cyro" }, "the Azeron families")
+    expect(lines, at["ZSA"], { "ZSA", "ZSA > Moonlander Mark I", "MoErgo", "MoErgo > Glove 80", "Custom Layouts",
+        "Import Layout" }, "the end of the keyboard menu")
+    addon.controls_frame:Hide()
+end)
+
+-- A custom layout without a family is listed for the keyboard and the mouse; the controller
+-- frame could not draw one.
+T.case("a custom layout without a family", function()
+    for _, entry in ipairs(DEVICES) do
+        local device, frame_field = entry[1], entry[2]
+        local edited = keyui_settings["layout_edited_" .. device]
+        local source = addon["default_" .. device .. "_layouts"][next(keyui_settings["layout_current_" .. device])]
+        edited["No Family"] = { source[1], source[2] }
+        addon:ToggleControlsFrame(addon[frame_field], device)
+        H.open_dropdown(addon[device .. "_selector"])
+        T.check((H.menu_actions["No Family"] ~= nil) == (device ~= "controller"), "%s: listed %s", device,
+            tostring(H.menu_actions["No Family"] ~= nil))
+        edited["No Family"] = nil
+        addon.controls_frame:Hide()
+    end
+end)
+
+-- The cross of an entry deletes the layout of the device whose menu it is in, whatever tab
+-- the Controls window is on by then.
+T.case("the cross deletes on its own device", function()
+    local source = addon.default_keyboard_layouts[next(keyui_settings.layout_current_keyboard)]
+    keyui_settings.layout_edited_keyboard["Twin"] = { source[1], source[2] }
+    local mouse_source = addon.default_mouse_layouts[next(keyui_settings.layout_current_mouse)]
+    keyui_settings.layout_edited_mouse["Twin"] = { mouse_source[1], mouse_source[2] }
+
+    addon:ToggleControlsFrame(addon.keyboard_frame, "keyboard")
+    local _, crosses = menu_in_order(addon.keyboard_selector)
+    if T.check(crosses.Twin, "the custom entry has no delete button") then
+        addon.controls_frame.mouse_button:Click()
+        H.run_script(crosses.Twin, "OnClick")
+        T.check(H.last_popup == "KEYUI_LAYOUT_CONFIRM_DELETE", "the cross shows %s", tostring(H.last_popup))
+        H.popup_click(1)
+        H.flush()
+        T.check(keyui_settings.layout_edited_keyboard.Twin == nil and keyui_settings.layout_edited_mouse.Twin ~= nil,
+            "deleted: keyboard %s, mouse %s", tostring(keyui_settings.layout_edited_keyboard.Twin == nil),
+            tostring(keyui_settings.layout_edited_mouse.Twin == nil))
+    end
+    keyui_settings.layout_edited_keyboard.Twin = nil
+    keyui_settings.layout_edited_mouse.Twin = nil
+    addon.controls_frame:Hide()
+end)
+
 -- Custom layouts in the menu.
 for _, entry in ipairs(DEVICES) do
     local device, frame_field = entry[1], entry[2]

@@ -167,3 +167,20 @@ addon.default_mouse_layouts = {
         { 'F5',             -120, -20, 50, 50 },
         { 'F4',             -120, 30,  50, 50 } }
 }
+
+-- The built-in layouts in the order the layout menu of the Controls window lists them.
+addon.mouse_layout_menu = {
+    "Layout_2+4x3", "Layout_4x3", "Layout_3x3", "Layout_3x2", "Layout_1+2x2", "Layout_2x2", "Layout_2x1", "Layout_Circle",
+}
+
+-- What a built-in layout is called in that menu.
+addon.mouse_layout_names = {
+    ["Layout_2+4x3"] = "14 Buttons",
+    ["Layout_4x3"] = "12 Buttons",
+    ["Layout_3x3"] = "9 Buttons",
+    ["Layout_3x2"] = "6 Buttons",
+    ["Layout_1+2x2"] = "5 Buttons",
+    ["Layout_2x2"] = "4 Buttons",
+    ["Layout_2x1"] = "2 Buttons",
+    ["Layout_Circle"] = "Circle",
+}
