@@ -1,7 +1,7 @@
 local _, addon = ...
 
 -- NOTE: addon.binding_mapping was removed — interface bindings are now
--- dynamically enumerated via GetNumBindings() / GetBinding() in Core.lua
+-- dynamically enumerated via GetNumBindings() / GetBinding() in Core/ContextMenu.lua
 
 -- List of  buttons that should not be modified
 addon.no_modifier_keys = {
@@ -52,7 +52,7 @@ addon.no_highlight = {
 --
 -- BUTTON1/BUTTON2 exist on the mouse layouts so the picture is complete and so
 -- click-cast bindings can be shown on them (see the Clique integration in
--- Core.lua). They are deliberately not assignable: KeyUI binds through the
+-- Core/Bindings.lua). They are deliberately not assignable: KeyUI binds through the
 -- global SetBinding, and a SetBinding("BUTTON1", ...) would hijack left click
 -- across the whole game.
 addon.display_only_keys = {

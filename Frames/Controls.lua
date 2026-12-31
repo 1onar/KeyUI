@@ -1220,7 +1220,7 @@ end
 -- ============================================================================
 -- Edit resume prompt
 -- ============================================================================
--- Shown when KeyUI comes back from a suspension (addon:ResumeNow in Core.lua) with a
+-- Shown when KeyUI comes back from a suspension (addon:ResumeNow in Core/Combat.lua) with a
 -- layout edit still going on: the moved and removed keys are back on screen as the
 -- player left them, and this asks whether to go on or to discard them.
 --

@@ -131,7 +131,7 @@ addon.controller_system = nil
 
 addon.open = false
 addon.in_combat = false
--- Set while KeyUI is hidden and due to come back (addon:Suspend in Core.lua).
+-- Set while KeyUI is hidden and due to come back (addon:Suspend in Core/Combat.lua).
 addon.suspension = nil
 addon.retail_action_block_warned_this_combat = false
 

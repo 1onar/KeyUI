@@ -1,4 +1,20 @@
 local _, addon = ...
+
+-- What everything else stands on: the libraries, API_COMPAT and addon.compat, the key
+-- pool, the minimap button, opening and closing, and the device frames. The rest of what
+-- used to be this file is in Core/, loaded in this order (KeyUI.toc):
+--   Combat        combat deferral, frame drags, hiding for a fight
+--   FrameChrome   click-through, backgrounds, ESC, frame buttons, arrow menu, modes
+--   Profile       serialising, profile and layout import/export, reset, popups
+--   Bindings      patterns, action slots, pet bar, forms, bar addons, Clique
+--   Overlays      cooldown, usable tint, count, range, Assisted Combat mark
+--   Keys          tooltip, key text, labels, the refresh passes
+--   Input         pressed keys, modifiers, edit-mode input, drags
+--   ContextMenu   spellbook cache, the right-click menu of a key
+--   Events        pending updates, the event handler
+--   Diagnostics   performance overlay, /keyui report, slash commands
+-- A local of one file that another needs goes through addon.internal: the file that owns
+-- it sets internal.<name> at its end, a file that loads later reads it at its top.
 local internal = addon.internal
 
 -- Initialize libraries

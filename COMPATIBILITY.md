@@ -277,7 +277,7 @@ the next expansion". The same holds for `IsSpellKnown` on the Classic clients
 The CVar defaults to on and is not saved, so today the forwarders are normally there -- but
 KeyUI must not depend on them: without `HasAction`/`GetActionTexture` every key is empty.
 `Core.lua` and `Frames/ActionButton.lua` therefore bind file-local names to the `C_ActionBar`
-functions (all present in the five `GlobalAPI.lua` dumps), keeping the global only as a
+functions (the files of `Core/` take them from `Core.lua` through `addon.internal`) (all present in the five `GlobalAPI.lua` dumps), keeping the global only as a
 fallback, and the Classic spell menu calls `IsSpellInSpellBook` directly. The headless
 harness runs without the forwarders by default (`KEYUI_DEPRECATION_FALLBACKS=1` adds them).
 To find other dependencies of this kind, look for globals that are defined only under
@@ -358,7 +358,7 @@ the normal target. `MouseoverCast.lua` makes such keys behave as on a bar:
   differs from the overrides already set, so the `UPDATE_BINDINGS` its own writes cause ends
   quietly. Overrides and attributes are protected: in a fight a pass waits for
   `PLAYER_REGEN_ENABLED`, and the overrides already set keep working meanwhile.
-- `lookup_binding` (Core.lua) reads `CLICK KeyUISpellCast:<spell>` as `Spell <spell>`, so the
+- `lookup_binding` (Core/Bindings.lua) reads `CLICK KeyUISpellCast:<spell>` as `Spell <spell>`, so the
   key's icon, label, tooltip and report stay those of the spell. A binding changed in a fight
   shows the old spell until the fight ends, which is what the key casts until then.
 - `/keyui report` shows `mouseover=<on|off> routed=<keys>` (` pending` while a pass waits).
@@ -411,7 +411,7 @@ profile has been normalised, and so given a `combat_mode`, before the migration 
 KeyUI from before the combat modes writes the old key again, so going back to it and
 forward once more ends on Close or Stay open, whatever was chosen in between.)
 
-`"hide"` is built on `addon:Suspend()` / `addon:Resume()` (Core.lua, "Suspend and
+`"hide"` is built on `addon:Suspend()` / `addon:Resume()` (Core/Combat.lua, "Suspend and
 resume"), called at the start and the end of a fight. Suspended is a third state next to
 open and closed:
 
@@ -536,7 +536,7 @@ Mixins, LuaEnum, GlobalStrings) and from top-level assignments in the UI source,
 ones KeyUI uses. It prints the names that some client lacks (today only the Classic spell
 globals, all behind `API_COMPAT`) and those no client defines, which stay luacheck errors.
 Names defined only by the `Blizzard_Deprecated*` forwarders go into a separate `deprecated`
-list that `.luacheckrc` allows in `Core.lua` and `Frames/ActionButton.lua` only, where they
+list that `.luacheckrc` allows in `Core.lua`, `Core/Overlays.lua` and `Frames/ActionButton.lua` only, where they
 are fallbacks behind `C_ActionBar` (see "Deprecated names" above). Action buttons
 (`ActionButton1`, `MultiBar5Button1`, ...) are created from name prefixes in Lua, so no
 resource lists them; `.luacheckrc` builds them for `Mappings.lua`.
@@ -706,8 +706,8 @@ Before releasing, test on **all 5 WoW versions**:
 
 ### Addon Integration Regression Tests
 
-Frame names and binding formats are hard-coded in `Core.lua` (the `binding_handlers`
-table), so they need re-checking after every major patch. Last verified 2026-09-22 against:
+Frame names and binding formats are hard-coded in `Core/Bindings.lua` (the
+`addon_pattern_registry` table), so they need re-checking after every major patch. Last verified 2026-09-22 against:
 
 | Addon | Source checked | Pattern still valid |
 |---|---|---|

@@ -1021,7 +1021,7 @@ function addon:process_dominos(binding, button)
 end
 
 -- ---------------------------------------------------------------------------
--- Action slots without drawing, light icon refresh, secure attributes
+-- Action slots without drawing
 -- ---------------------------------------------------------------------------
 
 -- process_elvui/bartender/dominos and the generic CLICK fallback in set_key only give a
@@ -1232,7 +1232,8 @@ function addon:process_bindpad(binding, button)
     end
 end
 
--- For the other files of Core/.
+-- For the other files of Core/; lookup_binding also for the secure attribute sync in
+-- Frames/ActionButton.lua.
 internal.invalidate_binding_caches = invalidate_binding_caches
 internal.addon_pattern_registry = addon_pattern_registry
 internal.refresh_loaded_integrations = refresh_loaded_integrations

@@ -20,8 +20,7 @@ local IsAutoRepeatAction = (C_ActionBar and C_ActionBar.IsAutoRepeatAction) or I
 -- Sub-element factories
 -- ---------------------------------------------------------------------------
 
--- Main cooldown swipe (already existed in Core.lua; kept here for reference).
--- Core.lua still owns addon.CreateCooldownFrame.
+-- The main cooldown swipe is addon.CreateCooldownFrame in Core/Overlays.lua.
 
 -- Charge-recharge cooldown: thin edge ring, no swipe, no countdown numbers.
 -- Shown while chargeInfo.isActive, matching Blizzard's own ActionButton_ApplyCooldown.

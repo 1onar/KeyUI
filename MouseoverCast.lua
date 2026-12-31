@@ -15,7 +15,7 @@ local _, addon = ...
 -- with the mouseover modifier key and help/harm as the client's own check uses them.
 -- The saved binding stays "Spell <name>": without KeyUI, or with the option off, the key
 -- casts as before. Spells that are neither helpful nor harmful keep their plain binding.
--- KeyUI itself reads such a key as its "Spell <name>" binding (lookup_binding, Core.lua).
+-- KeyUI itself reads such a key as its "Spell <name>" binding (lookup_binding, Core/Bindings.lua).
 --
 -- Overrides and attributes are protected, so a change during a fight is applied when it
 -- ends; the overrides already set keep working in combat. Each pass compares with what
