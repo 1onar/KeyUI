@@ -13,6 +13,75 @@ T.case("defaults", function()
     T.check(keyui_settings.combat_mode == "close", "combat mode %s", tostring(keyui_settings.combat_mode))
 end)
 
+-- Written out here and not read from addon.SETTINGS: a default that changes there by
+-- accident changes every installation that never touched the setting.
+T.case("every default", function()
+    local expected = {
+        show_keyboard = false, show_mouse = false, show_controller = false,
+        show_keyboard_background = true, fill_keyboard_gaps = false, show_mouse_graphic = true,
+        show_controller_background = true, show_pushed_texture = true, close_on_esc = true,
+        show_empty_binds = false, show_interface_binds = false, tutorial_completed = false,
+        listen_to_modifier = true, dynamic_modifier = false, controls_expanded = false,
+        show_keypress_highlight = true, show_actionbar_mode = true, show_charge_cooldown = true,
+        show_loc_cooldown = true, show_attack_flash = true, show_proc_glow = true,
+        show_equipped_border = true, show_pet_autocast = true, position_locked = false,
+        click_through = false, performance_debug = false,
+        font_base_size = 16, key_opacity = 1, font_face = "Expressway",
+        frame_buttons = "transparent", key_style = "keycap", combat_mode = "close",
+        schema_version = addon.SETTINGS_SCHEMA_VERSION,
+    }
+    local tables = {
+        "layout_current_keyboard", "layout_current_mouse", "layout_current_controller",
+        "layout_edited_keyboard", "layout_edited_mouse", "layout_edited_controller",
+        "key_bind_settings_keyboard", "key_bind_settings_mouse", "key_bind_settings_controller",
+    }
+    local positions = { "keyboard_position", "mouse_position", "controller_position" }
+    local seen = { minimap = true }
+    for key, value in pairs(expected) do
+        seen[key] = true
+        T.check(keyui_settings[key] == value, "%s starts as %s, expected %s", key, tostring(keyui_settings[key]),
+            tostring(value))
+    end
+    for _, key in ipairs(tables) do
+        seen[key] = true
+        T.check(type(keyui_settings[key]) == "table" and next(keyui_settings[key]) == nil, "%s does not start empty", key)
+    end
+    for _, key in ipairs(positions) do
+        seen[key] = true
+        local position = keyui_settings[key]
+        T.check(type(position) == "table" and position.x == nil and position.y == nil and position.scale == 1,
+            "%s does not start as no position at scale 1", key)
+    end
+    T.check(type(keyui_settings.minimap) == "table" and keyui_settings.minimap.hide == false, "the minimap button starts hidden")
+    for key in pairs(keyui_settings) do
+        T.check(seen[key], "%s is saved on a first start and not checked here", key)
+    end
+    for key in pairs(addon.SETTINGS) do
+        T.check(seen[key], "%s is a setting and not checked here", key)
+    end
+end)
+
+T.case("values out of range", function()
+    local cases = {
+        { "font_base_size", 9, 10 }, { "font_base_size", 25, 24 }, { "font_base_size", "big", 16 },
+        { "key_opacity", 0.1, 0.2 }, { "key_opacity", 2, 1 }, { "key_opacity", 0 / 0, 1 },
+        { "font_face", "", "Expressway" }, { "font_face", 7, "Expressway" },
+        { "frame_buttons", "always", "transparent" }, { "key_style", "round", "keycap" },
+        { "combat_mode", "flee", "close" }, { "close_on_esc", "yes", true }, { "click_through", 1, false },
+    }
+    for _, case in ipairs(cases) do
+        local settings = { [case[1]] = case[2] }
+        addon:NormalizeSettingTypes(settings)
+        T.check(settings[case[1]] == case[3], "%s = %s becomes %s, expected %s", case[1], tostring(case[2]),
+            tostring(settings[case[1]]), tostring(case[3]))
+    end
+    local settings = { keyboard_position = { x = 5, scale = 9 }, mouse_position = "left", layout_edited_mouse = 3 }
+    addon:NormalizeSettingTypes(settings)
+    T.check(settings.keyboard_position.x == nil and settings.keyboard_position.scale == 1.5, "half a position is kept")
+    T.check(type(settings.mouse_position) == "table" and type(settings.layout_edited_mouse) == "table",
+        "a setting that should be a table stays something else")
+end)
+
 local selection
 T.case("selection window", function()
     T.open()

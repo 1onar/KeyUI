@@ -52,6 +52,24 @@ T.case("every control is complete", function()
     end
     T.check(P.KEYUI_KEY_OPACITY.slider.formatter(55) == "55%", "the opacity label reads %s",
         tostring(P.KEYUI_KEY_OPACITY.slider.formatter(55)))
+
+    -- What "Defaults" in the panel goes back to, and how far the sliders reach.
+    local defaults = {
+        KEYUI_MINIMAP_BUTTON = true, KEYUI_SHOW_KEYBOARD = false, KEYUI_SHOW_MOUSE = false,
+        KEYUI_SHOW_CONTROLLER = false, KEYUI_FRAME_BUTTONS = "transparent", KEYUI_KEY_STYLE = "keycap",
+        KEYUI_KEY_OPACITY = 100, KEYUI_COMBAT_MODE = "close", KEYUI_FONT_FACE = "Expressway", KEYUI_FONT_SIZE = 16,
+    }
+    for variable, default in pairs(defaults) do
+        T.check(P[variable] and P[variable].default == default, "%s: the default is %s, expected %s", variable,
+            tostring(P[variable] and P[variable].default), tostring(default))
+    end
+    local function range(variable, min, max, step)
+        local slider = P[variable].slider
+        T.check(slider.min == min and slider.max == max and slider.step == step, "%s goes from %s to %s in steps of %s",
+            variable, tostring(slider.min), tostring(slider.max), tostring(slider.step))
+    end
+    range("KEYUI_KEY_OPACITY", 20, 100, 5)
+    range("KEYUI_FONT_SIZE", 10, 24, 1)
 end)
 
 T.case("Minimap Button", function()

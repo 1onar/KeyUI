@@ -940,19 +940,7 @@ function addon:ResetAddonSettings()
     self:SyncMinimapButton()
 
     -- Refresh Settings Panel UI to reflect reset values
-    if Settings and Settings.SetValue then
-        -- Update all registered settings to trigger UI refresh
-        Settings.SetValue("KEYUI_MINIMAP_BUTTON", not keyui_settings.minimap.hide)
-        Settings.SetValue("KEYUI_SHOW_KEYBOARD", keyui_settings.show_keyboard)
-        Settings.SetValue("KEYUI_SHOW_MOUSE", keyui_settings.show_mouse)
-        Settings.SetValue("KEYUI_SHOW_CONTROLLER", keyui_settings.show_controller)
-        Settings.SetValue("KEYUI_FRAME_BUTTONS", keyui_settings.frame_buttons)
-        Settings.SetValue("KEYUI_KEY_STYLE", keyui_settings.key_style)
-        Settings.SetValue("KEYUI_KEY_OPACITY", math.floor(keyui_settings.key_opacity * 100 + 0.5))
-        Settings.SetValue("KEYUI_COMBAT_MODE", keyui_settings.combat_mode)
-        Settings.SetValue("KEYUI_FONT_FACE", keyui_settings.font_face)
-        Settings.SetValue("KEYUI_FONT_SIZE", keyui_settings.font_base_size)
-    end
+    addon:RefreshSettingsPanel()
 
     addon:RefreshAllFonts()
 

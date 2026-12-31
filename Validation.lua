@@ -35,29 +35,6 @@ local function trim(value)
     return (value:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- Visibility of the buttons on top of the device frames (Options, Controls, Close and the
--- arrow menu): faded while the pointer is away, shown only on mouseover, or never.
-addon.FRAME_BUTTON_MODES = {
-    transparent = true,
-    mouseover = true,
-    hidden = true,
-}
-
--- Look of the keyboard keys: drawn as keycaps (raised edge, icon above the centre) or flat
--- (no edge, the icon fills the key). Issue #77.
-addon.KEY_STYLES = {
-    keycap = true,
-    flat = true,
-}
-
--- What an open KeyUI does when combat starts: close, hide and come back by itself after
--- the fight ("hide"), or stay where it is.
-addon.COMBAT_MODES = {
-    close = true,
-    hide = true,
-    stay = true,
-}
-
 local function normalize_bool(settings, key, default)
     if settings[key] == nil then
         settings[key] = default
@@ -111,69 +88,36 @@ local function validate_keybind_settings(settings, key)
     return true
 end
 
+-- By the kind of a setting (addon.SETTINGS in Variables.lua).
+local NORMALIZERS = {
+    boolean = function(settings, key, info)
+        normalize_bool(settings, key, info.default)
+    end,
+    number = function(settings, key, info)
+        normalize_number(settings, key, info.default, info.min, info.max)
+    end,
+    string = function(settings, key, info)
+        if type(settings[key]) ~= "string" or settings[key] == "" then
+            settings[key] = info.default
+        end
+    end,
+    choice = function(settings, key, info)
+        if not info.values[settings[key]] then
+            settings[key] = info.default
+        end
+    end,
+    position = normalize_position,
+    table = normalize_table,
+}
+
 function addon:NormalizeSettingTypes(settings)
     if type(settings) ~= "table" then
         return false, "Settings payload is invalid."
     end
 
-    normalize_bool(settings, "show_keyboard", false)
-    normalize_bool(settings, "show_mouse", false)
-    normalize_bool(settings, "show_controller", false)
-    normalize_bool(settings, "show_keyboard_background", true)
-    normalize_bool(settings, "fill_keyboard_gaps", false)
-    normalize_bool(settings, "show_mouse_graphic", true)
-    normalize_bool(settings, "show_controller_background", true)
-    normalize_bool(settings, "show_pushed_texture", true)
-    normalize_bool(settings, "close_on_esc", true)
-    normalize_bool(settings, "show_empty_binds", false)
-    normalize_bool(settings, "show_interface_binds", false)
-    normalize_bool(settings, "tutorial_completed", false)
-    normalize_bool(settings, "listen_to_modifier", true)
-    normalize_bool(settings, "dynamic_modifier", false)
-    normalize_bool(settings, "controls_expanded", false)
-    normalize_bool(settings, "show_keypress_highlight", true)
-    normalize_bool(settings, "show_actionbar_mode", true)
-    normalize_bool(settings, "show_charge_cooldown", true)
-    normalize_bool(settings, "show_loc_cooldown", true)
-    normalize_bool(settings, "show_attack_flash", true)
-    normalize_bool(settings, "show_proc_glow", true)
-    normalize_bool(settings, "show_equipped_border", true)
-    normalize_bool(settings, "show_pet_autocast", true)
-    normalize_bool(settings, "position_locked", false)
-    normalize_bool(settings, "click_through", false)
-    normalize_bool(settings, "performance_debug", false)
-
-    normalize_number(settings, "font_base_size", 16, 10, 24)
-    normalize_number(settings, "key_opacity", 1, 0.2, 1)
-
-    if type(settings.font_face) ~= "string" or settings.font_face == "" then
-        settings.font_face = "Expressway"
+    for key, info in pairs(addon.SETTINGS) do
+        NORMALIZERS[info.kind](settings, key, info)
     end
-
-    if not addon.FRAME_BUTTON_MODES[settings.frame_buttons] then
-        settings.frame_buttons = "transparent"
-    end
-
-    if not addon.KEY_STYLES[settings.key_style] then
-        settings.key_style = "keycap"
-    end
-
-    if not addon.COMBAT_MODES[settings.combat_mode] then
-        settings.combat_mode = "close"
-    end
-
-    normalize_position(settings, "keyboard_position")
-    normalize_position(settings, "mouse_position")
-    normalize_position(settings, "controller_position")
-    normalize_table(settings, "layout_current_keyboard")
-    normalize_table(settings, "layout_current_mouse")
-    normalize_table(settings, "layout_current_controller")
-    normalize_table(settings, "layout_edited_keyboard")
-    normalize_table(settings, "layout_edited_mouse")
-    normalize_table(settings, "layout_edited_controller")
-    normalize_table(settings, "key_bind_settings_keyboard")
-    normalize_table(settings, "key_bind_settings_mouse")
-    normalize_table(settings, "key_bind_settings_controller")
 
     if type(settings.minimap) ~= "table" then
         settings.minimap = {}

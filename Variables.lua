@@ -8,13 +8,89 @@ addon.UI_CONSTANTS = addon.UI_CONSTANTS or {
     controls_height_expanded = 400,
 }
 
-local function set_if_nil(setting, default)
-    if keyui_settings[setting] == nil then
-        keyui_settings[setting] = default
-    end
-end
+-- Visibility of the buttons on top of the device frames (Options, Controls, Close and the
+-- arrow menu): faded while the pointer is away, shown only on mouseover, or never.
+addon.FRAME_BUTTON_MODES = {
+    transparent = true,
+    mouseover = true,
+    hidden = true,
+}
 
--- Initialize general settings with default values if they are nil
+-- Look of the keyboard keys: drawn as keycaps (raised edge, icon above the centre) or flat
+-- (no edge, the icon fills the key). Issue #77.
+addon.KEY_STYLES = {
+    keycap = true,
+    flat = true,
+}
+
+-- What an open KeyUI does when combat starts: close, hide and come back by itself after
+-- the fight ("hide"), or stay where it is.
+addon.COMBAT_MODES = {
+    close = true,
+    hide = true,
+    stay = true,
+}
+
+-- Every setting KeyUI saves, by name: its kind and its default, for a number the range,
+-- for a choice the table of allowed values. NormalizeSettingTypes (Validation.lua) fills
+-- in what is missing and replaces what does not fit from this table, at login and for an
+-- imported profile; Settings.lua takes defaults and slider ranges from it.
+--   boolean, number, choice   as they say
+--   string                    not empty
+--   position                  where a device frame sits: x, y and scale, or empty
+--   table                     layouts and the like, checked elsewhere (RepairSavedLayouts)
+-- Two more are handled by hand there: minimap (LibDBIcon's table) and schema_version.
+addon.SETTINGS = {
+    show_keyboard = { kind = "boolean", default = false },
+    show_mouse = { kind = "boolean", default = false },
+    show_controller = { kind = "boolean", default = false },
+    show_keyboard_background = { kind = "boolean", default = true },
+    fill_keyboard_gaps = { kind = "boolean", default = false },
+    show_mouse_graphic = { kind = "boolean", default = true },
+    show_controller_background = { kind = "boolean", default = true },
+    show_pushed_texture = { kind = "boolean", default = true },
+    close_on_esc = { kind = "boolean", default = true },
+    show_empty_binds = { kind = "boolean", default = false },
+    show_interface_binds = { kind = "boolean", default = false },
+    tutorial_completed = { kind = "boolean", default = false },
+    listen_to_modifier = { kind = "boolean", default = true },
+    dynamic_modifier = { kind = "boolean", default = false },
+    controls_expanded = { kind = "boolean", default = false },
+    show_keypress_highlight = { kind = "boolean", default = true },
+    show_actionbar_mode = { kind = "boolean", default = true },
+    show_charge_cooldown = { kind = "boolean", default = true },
+    show_loc_cooldown = { kind = "boolean", default = true },
+    show_attack_flash = { kind = "boolean", default = true },
+    show_proc_glow = { kind = "boolean", default = true },
+    show_equipped_border = { kind = "boolean", default = true },
+    show_pet_autocast = { kind = "boolean", default = true },
+    position_locked = { kind = "boolean", default = false },
+    click_through = { kind = "boolean", default = false },
+    performance_debug = { kind = "boolean", default = false },
+
+    font_base_size = { kind = "number", default = 16, min = 10, max = 24 },
+    key_opacity = { kind = "number", default = 1, min = 0.2, max = 1 },
+    font_face = { kind = "string", default = "Expressway" },
+    frame_buttons = { kind = "choice", default = "transparent", values = addon.FRAME_BUTTON_MODES },
+    key_style = { kind = "choice", default = "keycap", values = addon.KEY_STYLES },
+    combat_mode = { kind = "choice", default = "close", values = addon.COMBAT_MODES },
+
+    keyboard_position = { kind = "position" },
+    mouse_position = { kind = "position" },
+    controller_position = { kind = "position" },
+    layout_current_keyboard = { kind = "table" },
+    layout_current_mouse = { kind = "table" },
+    layout_current_controller = { kind = "table" },
+    layout_edited_keyboard = { kind = "table" },
+    layout_edited_mouse = { kind = "table" },
+    layout_edited_controller = { kind = "table" },
+    key_bind_settings_keyboard = { kind = "table" },
+    key_bind_settings_mouse = { kind = "table" },
+    key_bind_settings_controller = { kind = "table" },
+}
+
+-- Renames settings of earlier versions, then brings every setting to its type and range
+-- (a missing one to its default).
 function addon:InitializeGeneralSettings()
     -- Migrate old setting to new name
     if keyui_settings.prevent_esc_close ~= nil then
@@ -30,69 +106,19 @@ function addon:InitializeGeneralSettings()
         keyui_settings.stay_open_in_combat = nil
     end
 
-    set_if_nil("show_keyboard", false)
-    set_if_nil("show_mouse", false)
-    set_if_nil("show_controller", false)
-    set_if_nil("show_keyboard_background", true)
-    set_if_nil("fill_keyboard_gaps", false)
-    set_if_nil("show_mouse_graphic", true)
-    set_if_nil("show_controller_background", true)
-    set_if_nil("combat_mode", "close")
-    set_if_nil("show_pushed_texture", true)
-    set_if_nil("close_on_esc", true)
-    set_if_nil("keyboard_position", {})
-    set_if_nil("mouse_position", {})
-    set_if_nil("controller_position", {})
-    set_if_nil("minimap", { hide = false })
-    set_if_nil("show_empty_binds", false)
-    set_if_nil("show_interface_binds", false)
-    set_if_nil("tutorial_completed", false)
-    set_if_nil("listen_to_modifier", true)
-    set_if_nil("dynamic_modifier", false)
-    set_if_nil("controls_expanded", false)
-    set_if_nil("font_face", "Expressway")
-    set_if_nil("font_base_size", 16)
-    set_if_nil("show_keypress_highlight", true)
-    set_if_nil("show_actionbar_mode", true)
-    set_if_nil("show_charge_cooldown", true)
-    set_if_nil("show_loc_cooldown", true)
-    set_if_nil("show_attack_flash", true)
-    set_if_nil("show_proc_glow", true)
-    set_if_nil("show_equipped_border", true)
-    set_if_nil("show_pet_autocast", true)
-    set_if_nil("position_locked", false)
-    set_if_nil("click_through", false)
-    set_if_nil("frame_buttons", "transparent")
-    set_if_nil("key_style", "keycap")
-    set_if_nil("key_opacity", 1)
-    set_if_nil("performance_debug", false)
-    set_if_nil("schema_version", addon.SETTINGS_SCHEMA_VERSION)
-
-    if self.NormalizeSettingTypes then
-        local ok, err = self:NormalizeSettingTypes(keyui_settings)
-        if not ok and err == "Settings schema is newer than this addon version." then
-            -- Keep addon usable after downgrades by re-normalizing to current schema defaults.
-            keyui_settings.schema_version = addon.SETTINGS_SCHEMA_VERSION
-            ok, err = self:NormalizeSettingTypes(keyui_settings)
-        end
-        if not ok and type(err) == "string" then
-            print("KeyUI: Settings normalization warning - " .. err)
-        end
+    local ok, err = self:NormalizeSettingTypes(keyui_settings)
+    if not ok and err == "Settings schema is newer than this addon version." then
+        -- Keep addon usable after downgrades by re-normalizing to current schema defaults.
+        keyui_settings.schema_version = addon.SETTINGS_SCHEMA_VERSION
+        ok, err = self:NormalizeSettingTypes(keyui_settings)
+    end
+    if not ok and type(err) == "string" then
+        print("KeyUI: Settings normalization warning - " .. err)
     end
 end
 
--- Initialize key binding and layout settings
+-- The saved layouts; that they are tables is seen to above.
 function addon:InitializeKeyBindSettings()
-    keyui_settings.key_bind_settings_keyboard = keyui_settings.key_bind_settings_keyboard or {}
-    keyui_settings.key_bind_settings_mouse = keyui_settings.key_bind_settings_mouse or {}
-    keyui_settings.key_bind_settings_controller = keyui_settings.key_bind_settings_controller or {}
-    keyui_settings.layout_current_keyboard = keyui_settings.layout_current_keyboard or {}
-    keyui_settings.layout_current_mouse = keyui_settings.layout_current_mouse or {}
-    keyui_settings.layout_current_controller = keyui_settings.layout_current_controller or {}
-    keyui_settings.layout_edited_keyboard = keyui_settings.layout_edited_keyboard or {}
-    keyui_settings.layout_edited_mouse = keyui_settings.layout_edited_mouse or {}
-    keyui_settings.layout_edited_controller = keyui_settings.layout_edited_controller or {}
-
     -- A layout whose rows are not numbered 1..n would raise in the key generators.
     if self.RepairSavedLayouts then
         self:RepairSavedLayouts(keyui_settings)
