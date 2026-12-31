@@ -29,6 +29,7 @@ Frames\Mouse.lua
 Frames\Controller.lua
 Frames\Controls.lua
 Core.lua
+Core\Events.lua
 Core\Diagnostics.lua
 MouseoverCast.lua
 Settings.lua
