@@ -29,6 +29,7 @@ Frames\Mouse.lua
 Frames\Controller.lua
 Frames\Controls.lua
 Core.lua
+Core\Combat.lua
 Core\FrameChrome.lua
 Core\Profile.lua
 Core\Bindings.lua
