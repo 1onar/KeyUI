@@ -5,7 +5,148 @@ local USE_ATLAS = addon.VERSION.USE_ATLAS
 local CONTROL_HEIGHT_COLLAPSED = (addon.UI_CONSTANTS and addon.UI_CONSTANTS.controls_height_collapsed) or 200
 local CONTROL_HEIGHT_EXPANDED = (addon.UI_CONSTANTS and addon.UI_CONSTANTS.controls_height_expanded) or 400
 
-function addon:create_controls()
+-- Where the rows and columns of the window sit, from its top left corner.
+local WINDOW_WIDTH = 500
+local LABEL_X = WINDOW_WIDTH * (1 / 20)         -- "Layout", "Size"
+local LEFT_COLUMN_X = WINDOW_WIDTH * (1 / 20) - 6
+local SECOND_X = WINDOW_WIDTH * (1 / 4.5)       -- the layout menu, the slider
+local RIGHT_COLUMN_X = WINDOW_WIDTH * (1 / 2)
+local LAYOUT_Y = -40
+local SIZE_Y = -110
+local OPTION_ROW_Y = { -160, -195, -230, -265 }
+local MODIFIER_ROW_Y = -315
+
+-- Steps of the size slider
+local SIZE_MIN, SIZE_MAX, SIZE_STEP = 0.5, 1.5, 0.01
+
+-- The checkboxes of the expanded window, in the order they are made. Each stores its
+-- setting; `changed` is what else a click does, given whether the box is ticked now.
+-- Its widgets are controls_frame.<name>_cb and controls_frame.<name>_text.
+local OPTION_CHECKBOXES = {
+    {
+        name = "empty_keys", label = "Empty Keys", x = LEFT_COLUMN_X, row = 1,
+        setting = "show_empty_binds",
+        tooltip = "Toggle highlighting of keys without keybinds",
+        changed = function() addon:refresh_keys() end,
+    },
+    {
+        name = "interface_keys", label = "Interface Binds", x = LEFT_COLUMN_X, row = 2,
+        setting = "show_interface_binds",
+        tooltip = "Toggle the display of interface action names for keys",
+        changed = function() addon:refresh_keys() end,
+    },
+    {
+        name = "highlight_buttons", label = "Hover Highlight", x = LEFT_COLUMN_X, row = 3,
+        setting = "show_pushed_texture",
+        tooltip = "Highlight action bar buttons when hovering over KeyUI buttons",
+    },
+    {
+        name = "keypress_highlight", label = "Keypress Highlight", x = RIGHT_COLUMN_X, row = 3,
+        setting = "show_keypress_highlight",
+        tooltip = "Highlight keys on the keyboard visualization when pressed (disabled during combat)",
+        changed = function(checked)
+            if checked then
+                if addon.open and not addon.in_combat then
+                    addon:enable_keypress_input()
+                end
+            elseif addon.open then
+                addon:disable_keypress_input()
+            end
+        end,
+    },
+    {
+        name = "detect_modifier", label = "Detect Modifier", x = RIGHT_COLUMN_X, row = 1,
+        setting = "listen_to_modifier",
+        tooltip = "Enable or disable detection of Shift, Ctrl, and Alt for key bindings",
+        -- Decides whether a click follows the held modifiers (per-layer secure
+        -- attributes) or always uses the layer on screen; see SyncSecureAttributes.
+        changed = function() addon:MarkSecureAttributesDirty() end,
+    },
+    {
+        name = "dynamic_modifier", label = "Dynamic Modifier", x = RIGHT_COLUMN_X, row = 2,
+        setting = "dynamic_modifier",
+        tooltip = "Enable or disable dynamic display of modified keys based on current modifiers.",
+        -- The captions carry the modifier prefix or not.
+        changed = function() addon:refresh_keys() end,
+    },
+    {
+        -- Single toggle for all live action bar overlays
+        name = "actionbar_mode", label = "Action Bar Mode", x = LEFT_COLUMN_X, row = 4,
+        setting = "show_actionbar_mode", unset_is_on = true,
+        tooltip = "Mirror live action bar state on icons: cooldowns, usable state, stack counts, and range",
+        changed = function(checked)
+            if checked then
+                addon:refresh_cooldowns()
+                addon:refresh_usable()
+                addon:refresh_counts()
+            else
+                addon:clear_all_cooldowns()
+                addon:clear_all_usable()
+                addon:clear_all_counts()
+                addon:clear_all_range()
+            end
+            addon:refresh_overlays()
+        end,
+    },
+}
+
+-- Alt, Ctrl and Shift: the layer the keys show while nothing is held. `modifier` is the
+-- key of addon.modif, `flag` the field of the addon that remembers the tick.
+local MODIFIER_CHECKBOXES = {
+    { name = "alt", label = "Alt", modifier = "ALT", flag = "alt_checkbox", tooltip = "Toggle Alt key modifier" },
+    { name = "ctrl", label = "Ctrl", modifier = "CTRL", flag = "ctrl_checkbox", tooltip = "Toggle Ctrl key modifier" },
+    { name = "shift", label = "Shift", modifier = "SHIFT", flag = "shift_checkbox", tooltip = "Toggle Shift key modifier" },
+}
+
+-- Fallback text for Classic versions that don't have these global strings
+-- Inline texture format: |Tpath:height:width:xoffset:yoffset:texWidth:texHeight:left:right:top:bottom|t
+-- EditModeUI.blp is 32x256, arrows are at pixel coords calculated from AtlasInfo
+local ARROW_UP = "|TInterface\\AddOns\\KeyUI\\Media\\Atlas\\editmodeui:11:16:0:3:32:256:1:17:158:169|t"
+local ARROW_DOWN = "|TInterface\\AddOns\\KeyUI\\Media\\Atlas\\editmodeui:11:16:0:-7:32:256:1:17:145:156|t"
+local COLLAPSE_TEXT = HUD_EDIT_MODE_COLLAPSE_OPTIONS or ("Collapse options " .. ARROW_UP)
+local EXPAND_TEXT = HUD_EDIT_MODE_EXPAND_OPTIONS or ("Expand options " .. ARROW_DOWN)
+
+-- The frame of the device the window is on, if it has been built.
+local function active_device_frame()
+    local info = addon.DEVICES[addon.active_control_tab]
+    return info and addon[info.frame]
+end
+
+-- A label of the window
+local function create_text(controls_frame, template, text, size)
+    local font_string = controls_frame:CreateFontString(nil, "OVERLAY", template)
+    font_string:SetText(text)
+    font_string:SetFont(addon:GetFont(), addon:GetFontSize(size))
+    addon:RegisterFontString(font_string, size)
+    return font_string
+end
+
+-- A checkbox with its tooltip and the label `text_gap` to its right, as
+-- controls_frame.<name>_cb and controls_frame.<name>_text. The caller places the box.
+local function create_checkbox(controls_frame, entry, text_gap)
+    local checkbox = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
+    controls_frame[entry.name .. "_cb"] = checkbox
+    checkbox:SetSize(32, 36)
+    checkbox:SetHitRectInsets(0, 0, 0, -10)
+
+    checkbox.tooltipText = entry.tooltip
+    checkbox:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(entry.tooltip)
+        GameTooltip:Show()
+    end)
+    checkbox:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    local text = create_text(controls_frame, "GameFontHighlight", entry.label, 1.0)
+    controls_frame[entry.name .. "_text"] = text
+    text:SetPoint("LEFT", checkbox, "RIGHT", text_gap, 0)
+    return checkbox
+end
+
+-- The window itself: size, place, dragging, ESC and backdrop.
+local function build_window()
     local controls_frame = CreateFrame("Frame", "keyui_keyboard_control_frame", UIParent, "BackdropTemplate")
     addon.controls_frame = controls_frame
 
@@ -21,7 +162,7 @@ function addon:create_controls()
         controls_frame:SetHeight(CONTROL_HEIGHT_COLLAPSED)
     end
 
-    controls_frame:SetWidth(500)
+    controls_frame:SetWidth(WINDOW_WIDTH)
     controls_frame:SetPoint("TOP", UIParent, "TOP", 0, -50)
 
     controls_frame:SetScript("OnMouseDown", function(self)
@@ -54,128 +195,85 @@ function addon:create_controls()
     controls_frame:SetBackdrop(backdropInfo)
     controls_frame:SetBackdropColor(0.08, 0.08, 0.08, 1)
 
-    local function SetCheckboxTooltip(checkbox, tooltipText)
-        checkbox.tooltipText = tooltipText
-        checkbox:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(tooltipText)
-            GameTooltip:Show()
-        end)
-        checkbox:SetScript("OnLeave", function(self)
-            GameTooltip:Hide()
-        end)
-    end
-
-    local text_size = addon:GetFontSize(1.25)
-
-    local first_setpoint = controls_frame:GetWidth() * (1 / 20)
-    local first_setpoint_cb = controls_frame:GetWidth() * (1 / 20) - 6
-    local second_setpoint = controls_frame:GetWidth() * (1 / 4.5)
-    local half_setpoint = controls_frame:GetWidth() * (1 / 2)
-
-    local layout_y    = -40
-    local size_y      = -110
-    local first_cb_y  = -160
-    local second_cb_y = -195
-    local third_cb_y  = -230
-    local fourth_cb_y = -265  -- Action Bar Mode
-    local fifth_cb_y  = -315  -- Modifier row (Alt/Ctrl/Shift)
-
-    -- Create Text "Layout"
-    controls_frame.layout_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    controls_frame.layout_text:SetText("Layout")
-    controls_frame.layout_text:SetFont(addon:GetFont(), text_size)
-    addon:RegisterFontString(controls_frame.layout_text, 1.25)
-    controls_frame.layout_text:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint, layout_y)
+    -- The label of the layout row; the layout menu (Frames/LayoutSelector.lua) and the
+    -- Edit Layout button follow it.
+    controls_frame.layout_text = create_text(controls_frame, "GameFontNormal", "Layout", 1.25)
+    controls_frame.layout_text:SetPoint("LEFT", controls_frame, "TOPLEFT", LABEL_X, LAYOUT_Y)
     controls_frame.layout_text:SetTextColor(1, 1, 1)
 
-    -- Create the "Size" label text
-    controls_frame.size_label_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    controls_frame.size_label_text:SetFont(addon:GetFont(), text_size)
-    addon:RegisterFontString(controls_frame.size_label_text, 1.25)
-    controls_frame.size_label_text:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint, size_y)
+    return controls_frame
+end
+
+-- Puts the size slider and the number above it on the scale of the active device.
+local function update_slider_value(controls_frame)
+    local frame = active_device_frame()
+    local scale_value = frame and frame:GetScale() or 1.0
+
+    controls_frame.size_slider:SetValue(scale_value)
+    controls_frame.size_value_text:SetText(string.format("%.2f", scale_value))
+end
+
+-- An arrow next to the size slider that moves it by `step`.
+local function create_slider_arrow(controls_frame, width, height, atlas, tex_coords, step)
+    local button = CreateFrame("Button", nil, controls_frame, "BackdropTemplate")
+    button:SetSize(width, height)
+
+    local texture = button:CreateTexture(nil, "BACKGROUND")
+    addon:SetTexture(texture, atlas, "Interface\\AddOns\\KeyUI\\Media\\Atlas\\MinimalSliderBar", tex_coords)
+    texture:SetAllPoints(button)
+
+    button:SetScript("OnClick", function()
+        local current_value = controls_frame.size_slider:GetValue()
+        controls_frame.size_slider:SetValue(current_value + step)
+    end)
+    return button
+end
+
+-- The size row: label, slider with the number above it, and an arrow at each end. The
+-- slider scales the frame of the active device.
+local function build_size_row(controls_frame)
+    controls_frame.size_label_text = create_text(controls_frame, "GameFontNormal", "Size", 1.25)
+    controls_frame.size_label_text:SetPoint("LEFT", controls_frame, "TOPLEFT", LABEL_X, SIZE_Y)
     controls_frame.size_label_text:SetTextColor(1, 1, 1)
-    controls_frame.size_label_text:SetText("Size")
 
-    local minValue = 0.5  -- Minimum slider value
-    local maxValue = 1.5  -- Maximum slider value
-    local stepSize = 0.01  -- Minimum step size for slider value change
+    local slider = CreateFrame("Slider", nil, controls_frame, "MinimalSliderTemplate")
+    controls_frame.size_slider = slider
+    slider:SetSize(326, 40)
+    slider:SetPoint("LEFT", controls_frame, "TOPLEFT", SECOND_X + 16, SIZE_Y)
+    slider:Show()
+    slider:SetMinMaxValues(SIZE_MIN, SIZE_MAX)
+    slider:SetValueStep(SIZE_STEP)
 
-    -- Create the slider control
-    controls_frame.size_slider = CreateFrame("Slider", nil, controls_frame, "MinimalSliderTemplate")
-    controls_frame.size_slider:SetSize(326, 40)
-    controls_frame.size_slider:SetPoint("LEFT", controls_frame, "TOPLEFT", second_setpoint + 16, size_y)  -- Position it to the right of the value text
-    controls_frame.size_slider:Show()
-
-    -- Set the min and max values for the slider
-    controls_frame.size_slider:SetMinMaxValues(minValue, maxValue)
-    controls_frame.size_slider:SetValueStep(stepSize)  -- Set the step size for the slider
-
-    -- Create the text for the value
     controls_frame.size_value_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     controls_frame.size_value_text:SetFont(addon:GetFont(), addon:GetFontSize(0.875))
     addon:RegisterFontString(controls_frame.size_value_text, 0.875)
-    controls_frame.size_value_text:SetPoint("BOTTOM", controls_frame.size_slider, "TOP", 0, -6)
+    controls_frame.size_value_text:SetPoint("BOTTOM", slider, "TOP", 0, -6)
     controls_frame.size_value_text:SetTextColor(1, 1, 1)
 
-    -- Function to update the slider value and the text based on the active control tab
-    local function update_slider_value()
-        local scale_value = 1.0  -- Default scale value
-
-        if addon.active_control_tab == "keyboard" and addon.keyboard_frame then
-            scale_value = addon.keyboard_frame:GetScale()
-        elseif addon.active_control_tab == "mouse" and addon.mouse_image then
-            scale_value = addon.mouse_image:GetScale()
-        elseif addon.active_control_tab == "controller" and addon.controller_frame then
-            scale_value = addon.controller_frame:GetScale()
-        end
-
-        -- Update the slider's value
-        controls_frame.size_slider:SetValue(scale_value)
-
-        -- Update the displayed text for the value
-        controls_frame.size_value_text:SetText(string.format("%.2f", scale_value))
-    end
-
-    -- Initialize the slider value based on the active control tab
-    update_slider_value()
-
-    -- Add an OnShow script to update the slider value when the frame is shown
-    controls_frame.size_slider:SetScript("OnShow", function()
-        update_slider_value()
+    update_slider_value(controls_frame)
+    slider:SetScript("OnShow", function()
+        update_slider_value(controls_frame)
     end)
 
-    -- Set the slider value when it changes
-    controls_frame.size_slider:SetScript("OnValueChanged", function(self, value)
+    slider:SetScript("OnValueChanged", function(self, value)
         -- Round the value to the nearest multiple of the step size (0.01)
-        local rounded_value = math.floor(value / stepSize + 0.5) * stepSize
+        local rounded_value = math.floor(value / SIZE_STEP + 0.5) * SIZE_STEP
+        local frame = active_device_frame()
 
         -- The device frames parent secure buttons, so SetScale is refused in combat.
         -- Put the slider back on the current scale instead (SetValue to the same value
         -- does not call this handler again).
         if InCombatLockdown() then
-            local current = nil
-            if addon.active_control_tab == "keyboard" and addon.keyboard_frame then
-                current = addon.keyboard_frame:GetScale()
-            elseif addon.active_control_tab == "mouse" and addon.mouse_image then
-                current = addon.mouse_image:GetScale()
-            elseif addon.active_control_tab == "controller" and addon.controller_frame then
-                current = addon.controller_frame:GetScale()
-            end
-            if current and math.abs(current - value) > stepSize / 2 then
+            local current = frame and frame:GetScale()
+            if current and math.abs(current - value) > SIZE_STEP / 2 then
                 addon:IsBlockedByCombat()
                 self:SetValue(current)
             end
             return
         end
 
-        -- Check the active control tab and apply the scale change to the appropriate frame
-        if addon.active_control_tab == "keyboard" and addon.keyboard_frame then
-            addon.keyboard_frame:SetScale(rounded_value)
-        elseif addon.active_control_tab == "mouse" and addon.mouse_image then
-            addon.mouse_image:SetScale(rounded_value)
-        elseif addon.active_control_tab == "controller" and addon.controller_frame then
-            addon.controller_frame:SetScale(rounded_value)
+        if frame then
+            frame:SetScale(rounded_value)
         end
 
         -- Update the displayed text with the new value
@@ -185,585 +283,195 @@ function addon:create_controls()
         self:SetValue(rounded_value)
     end)
 
-    -- Create the 'Back' button (left arrow button)
-    local back_button = CreateFrame("Button", nil, controls_frame, "BackdropTemplate")
-    controls_frame.back_button = back_button
-    back_button:SetSize(11, 19)
-    back_button:SetPoint("RIGHT", controls_frame.size_slider, "LEFT", -4, 0)
+    controls_frame.back_button = create_slider_arrow(controls_frame, 11, 19, "Minimal_SliderBar_Button_Left",
+        { 0.03125, 0.375, 0.320312, 0.46875 }, -0.05)
+    controls_frame.back_button:SetPoint("RIGHT", slider, "LEFT", -4, 0)
 
-    -- Set the texture for the 'Back' button using the Atlas
-    local back_texture = back_button:CreateTexture(nil, "BACKGROUND")
-    addon:SetTexture(back_texture, "Minimal_SliderBar_Button_Left",
-        "Interface\\AddOns\\KeyUI\\Media\\Atlas\\MinimalSliderBar",
-        {0.03125, 0.375, 0.320312, 0.46875})
-    back_texture:SetAllPoints(back_button)
+    controls_frame.forward_button = create_slider_arrow(controls_frame, 9, 18, "Minimal_SliderBar_Button_Right",
+        { 0.03125, 0.3125, 0.632812, 0.773438 }, 0.05)
+    controls_frame.forward_button:SetPoint("LEFT", slider, "RIGHT", 4, 0)
+end
 
-    -- Action for back button click
-    back_button:SetScript("OnClick", function()
-        local current_value = controls_frame.size_slider:GetValue()
-        controls_frame.size_slider:SetValue(current_value - 0.05)  -- Adjust the step if needed
-    end)
+-- The checkboxes of OPTION_CHECKBOXES, in two columns.
+local function build_option_checkboxes(controls_frame)
+    for _, entry in ipairs(OPTION_CHECKBOXES) do
+        local checkbox = create_checkbox(controls_frame, entry, 10)
+        checkbox:SetPoint("LEFT", controls_frame, "TOPLEFT", entry.x, OPTION_ROW_Y[entry.row])
 
-    -- Create the 'Forward' button (right arrow button)
-    local forward_button = CreateFrame("Button", nil, controls_frame, "BackdropTemplate")
-    controls_frame.forward_button = forward_button
-    forward_button:SetSize(9, 18)
-    forward_button:SetPoint("LEFT", controls_frame.size_slider, "RIGHT", 4, 0)
-
-    -- Set the texture for the 'Forward' button using the Atlas
-    local forward_texture = forward_button:CreateTexture(nil, "BACKGROUND")
-    addon:SetTexture(forward_texture, "Minimal_SliderBar_Button_Right",
-        "Interface\\AddOns\\KeyUI\\Media\\Atlas\\MinimalSliderBar",
-        {0.03125, 0.3125, 0.632812, 0.773438})
-    forward_texture:SetAllPoints(forward_button)
-
-    -- Action for forward button click
-    forward_button:SetScript("OnClick", function()
-        local current_value = controls_frame.size_slider:GetValue()
-        controls_frame.size_slider:SetValue(current_value + 0.05)  -- Adjust the step if needed
-    end)
-
-    -- Create the checkbox for toggling empty key bindings visibility
-    controls_frame.empty_keys_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.empty_keys_cb:SetSize(32, 36)
-    controls_frame.empty_keys_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.empty_keys_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint_cb, first_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for empty binds
-    if keyui_settings.show_empty_binds then
-        controls_frame.empty_keys_cb:SetChecked(true)
-    else
-        controls_frame.empty_keys_cb:SetChecked(false)
-    end
-
-    -- Set the OnClick script for the empty keys checkbox
-    controls_frame.empty_keys_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.show_empty_binds = true
+        if entry.unset_is_on then
+            checkbox:SetChecked(keyui_settings[entry.setting] ~= false)
         else
-            keyui_settings.show_empty_binds = false
+            checkbox:SetChecked(keyui_settings[entry.setting] and true or false)
         end
 
-        addon:refresh_keys()
-    end)
-
-    -- Set the tooltip for the empty keys checkbox
-    SetCheckboxTooltip(controls_frame.empty_keys_cb, "Toggle highlighting of keys without keybinds")
-
-    -- Create the font string for the "empty_keys" label text and position it
-    controls_frame.empty_keys_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.empty_keys_text:SetText("Empty Keys")
-    controls_frame.empty_keys_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.empty_keys_text, 1.0)
-    controls_frame.empty_keys_text:SetPoint("LEFT", controls_frame.empty_keys_cb, "RIGHT", 10, 0)
-
-    -- Create the checkbox for toggling interface binds visibility
-    controls_frame.interface_keys_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.interface_keys_cb:SetSize(32, 36)
-    controls_frame.interface_keys_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.interface_keys_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint_cb, second_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for interface binds
-    if keyui_settings.show_interface_binds then
-        controls_frame.interface_keys_cb:SetChecked(true)
-    else
-        controls_frame.interface_keys_cb:SetChecked(false)
-    end
-
-    -- Set the OnClick script for the interface keys checkbox
-    controls_frame.interface_keys_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.show_interface_binds = true
-        else
-            keyui_settings.show_interface_binds = false
-        end
-
-        addon:refresh_keys()
-    end)
-
-    -- Set the tooltip for the interface keys checkbox
-    SetCheckboxTooltip(controls_frame.interface_keys_cb, "Toggle the display of interface action names for keys")
-
-    -- Create the font string for the "interface_keys" label text and position it
-    controls_frame.interface_keys_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.interface_keys_text:SetText("Interface Binds")
-    controls_frame.interface_keys_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.interface_keys_text, 1.0)
-    controls_frame.interface_keys_text:SetPoint("LEFT", controls_frame.interface_keys_cb, "RIGHT", 10, 0)
-
-    -- Create the checkbox for toggling button highlight effect (show_pushed_texture)
-    controls_frame.highlight_buttons_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.highlight_buttons_cb:SetSize(32, 36)
-    controls_frame.highlight_buttons_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.highlight_buttons_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint_cb, third_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for show_pushed_texture
-    if keyui_settings.show_pushed_texture then
-        controls_frame.highlight_buttons_cb:SetChecked(true)
-    else
-        controls_frame.highlight_buttons_cb:SetChecked(false)
-    end
-
-    -- Set the OnClick script for the highlight buttons checkbox
-    controls_frame.highlight_buttons_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.show_pushed_texture = true
-        else
-            keyui_settings.show_pushed_texture = false
-        end
-    end)
-
-    -- Set the tooltip for the highlight buttons checkbox
-    SetCheckboxTooltip(controls_frame.highlight_buttons_cb, "Highlight action bar buttons when hovering over KeyUI buttons")
-
-    -- Create the font string for the "Hover Highlight" label text and position it
-    controls_frame.highlight_buttons_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.highlight_buttons_text:SetText("Hover Highlight")
-    controls_frame.highlight_buttons_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.highlight_buttons_text, 1.0)
-    controls_frame.highlight_buttons_text:SetPoint("LEFT", controls_frame.highlight_buttons_cb, "RIGHT", 10, 0)
-
-    -- Create the checkbox for toggling keypress highlight effect (show_keypress_highlight)
-    controls_frame.keypress_highlight_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.keypress_highlight_cb:SetSize(32, 36)
-    controls_frame.keypress_highlight_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.keypress_highlight_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", half_setpoint, third_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for show_keypress_highlight
-    if keyui_settings.show_keypress_highlight then
-        controls_frame.keypress_highlight_cb:SetChecked(true)
-    else
-        controls_frame.keypress_highlight_cb:SetChecked(false)
-    end
-
-    -- Set the OnClick script for the keypress highlight checkbox
-    controls_frame.keypress_highlight_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.show_keypress_highlight = true
-            if addon.open and not addon.in_combat then
-                addon:enable_keypress_input()
+        checkbox:SetScript("OnClick", function(self)
+            local checked = self:GetChecked() and true or false
+            keyui_settings[entry.setting] = checked
+            if entry.changed then
+                entry.changed(checked)
             end
-        else
-            keyui_settings.show_keypress_highlight = false
-            if addon.open then
-                addon:disable_keypress_input()
-            end
-        end
-    end)
-
-    -- Set the tooltip for the keypress highlight checkbox
-    SetCheckboxTooltip(controls_frame.keypress_highlight_cb, "Highlight keys on the keyboard visualization when pressed (disabled during combat)")
-
-    -- Create the font string for the "Keypress Highlight" label text and position it
-    controls_frame.keypress_highlight_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.keypress_highlight_text:SetText("Keypress Highlight")
-    controls_frame.keypress_highlight_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.keypress_highlight_text, 1.0)
-    controls_frame.keypress_highlight_text:SetPoint("LEFT", controls_frame.keypress_highlight_cb, "RIGHT", 10, 0)
-
-    -- Create the checkbox for toggling modifier detection (detect_modifier)
-    controls_frame.detect_modifier_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.detect_modifier_cb:SetSize(32, 36)
-    controls_frame.detect_modifier_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.detect_modifier_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", half_setpoint, first_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for listen_to_modifier
-    if keyui_settings.listen_to_modifier then
-        controls_frame.detect_modifier_cb:SetChecked(true)
-    else
-        controls_frame.detect_modifier_cb:SetChecked(false)
+        end)
     end
+end
 
-    -- Set the OnClick script for the detect modifier checkbox
-    controls_frame.detect_modifier_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.listen_to_modifier = true
+-- Alt, Ctrl and Shift in a row below the options.
+local function build_modifier_row(controls_frame)
+    local previous
+    for _, entry in ipairs(MODIFIER_CHECKBOXES) do
+        local checkbox = create_checkbox(controls_frame, entry, 4)
+        if previous then
+            checkbox:SetPoint("CENTER", previous, "CENTER", 110, 0)
         else
-            keyui_settings.listen_to_modifier = false
+            checkbox:SetPoint("CENTER", controls_frame, "TOP", -130, MODIFIER_ROW_Y)
         end
+        previous = checkbox
 
-        -- Decides whether a click follows the held modifiers (per-layer secure
-        -- attributes) or always uses the layer on screen; see SyncSecureAttributes.
-        addon:MarkSecureAttributesDirty()
-    end)
+        checkbox:SetScript("OnClick", function(self)
+            local checked = self:GetChecked() and true or false
+            addon.modif[entry.modifier] = checked
+            addon[entry.flag] = checked
 
-    -- Set the tooltip for the detect modifier checkbox
-    SetCheckboxTooltip(controls_frame.detect_modifier_cb, "Enable or disable detection of Shift, Ctrl, and Alt for key bindings")
-
-    -- Create the font string for the "Detect Modifier" label text and position it
-    controls_frame.detect_modifier_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.detect_modifier_text:SetText("Detect Modifier")
-    controls_frame.detect_modifier_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.detect_modifier_text, 1.0)
-    controls_frame.detect_modifier_text:SetPoint("LEFT", controls_frame.detect_modifier_cb, "RIGHT", 10, 0)
-
-    -- Create the checkbox for toggling dynamic modifier display (dynamic_modifier)
-    controls_frame.dynamic_modifier_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.dynamic_modifier_cb:SetSize(32, 36)
-    controls_frame.dynamic_modifier_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.dynamic_modifier_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", half_setpoint, second_cb_y)
-
-    -- Set the initial checkbox state based on the current setting for dynamic_modifier
-    if keyui_settings.dynamic_modifier then
-        controls_frame.dynamic_modifier_cb:SetChecked(true)
-    else
-        controls_frame.dynamic_modifier_cb:SetChecked(false)
+            -- Update the current modifier string and refresh keys based on the new state
+            addon:update_modifier_string()
+            addon:refresh_keys()
+        end)
     end
+end
 
-    -- Set the OnClick script for the dynamic modifier checkbox
-    controls_frame.dynamic_modifier_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.dynamic_modifier = true
-        else
-            keyui_settings.dynamic_modifier = false
-        end
-
-        -- The captions carry the modifier prefix or not.
-        addon:refresh_keys()
-    end)
-
-    -- Set the tooltip for the dynamic modifier checkbox
-    SetCheckboxTooltip(controls_frame.dynamic_modifier_cb, "Enable or disable dynamic display of modified keys based on current modifiers.")
-
-    -- Create the font string for the "Dynamic Modifier" label text and position it
-    controls_frame.dynamic_modifier_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.dynamic_modifier_text:SetText("Dynamic Modifier")
-    controls_frame.dynamic_modifier_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.dynamic_modifier_text, 1.0)
-    controls_frame.dynamic_modifier_text:SetPoint("LEFT", controls_frame.dynamic_modifier_cb, "RIGHT", 10, 0)
-
-    -- Action Bar Mode – single toggle for all live action bar overlays
-    controls_frame.actionbar_mode_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.actionbar_mode_cb:SetSize(32, 36)
-    controls_frame.actionbar_mode_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.actionbar_mode_cb:SetPoint("LEFT", controls_frame, "TOPLEFT", first_setpoint_cb, fourth_cb_y)
-    controls_frame.actionbar_mode_cb:SetChecked(keyui_settings.show_actionbar_mode ~= false)
-    controls_frame.actionbar_mode_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            keyui_settings.show_actionbar_mode = true
-            addon:refresh_cooldowns()
-            addon:refresh_usable()
-            addon:refresh_counts()
-        else
-            keyui_settings.show_actionbar_mode = false
-            addon:clear_all_cooldowns()
-            addon:clear_all_usable()
-            addon:clear_all_counts()
-            addon:clear_all_range()
-        end
-        addon:refresh_overlays()
-    end)
-    SetCheckboxTooltip(controls_frame.actionbar_mode_cb,
-        "Mirror live action bar state on icons: cooldowns, usable state, stack counts, and range")
-
-    controls_frame.actionbar_mode_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.actionbar_mode_text:SetText("Action Bar Mode")
-    controls_frame.actionbar_mode_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.actionbar_mode_text, 1.0)
-    controls_frame.actionbar_mode_text:SetPoint("LEFT", controls_frame.actionbar_mode_cb, "RIGHT", 10, 0)
-
-    -- Create a alt checkbox (centered in fifth row with Ctrl and Shift)
-    controls_frame.alt_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.alt_cb:SetSize(32, 36)
-    controls_frame.alt_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.alt_cb:SetPoint("CENTER", controls_frame, "TOP", -130, fifth_cb_y)
-
-    -- Set the OnClick script for the checkbutton
-    controls_frame.alt_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            -- Set ALT modifier and update checkbox state
-            addon.modif.ALT = true
-            addon.alt_checkbox = true
-        else
-            -- Disable ALT modifier and reset checkbox states
-            addon.modif.ALT = false
-            addon.alt_checkbox = false
-        end
-
-        -- Update the current modifier string and refresh keys based on the new state
-        addon:update_modifier_string()
-        addon:refresh_keys()
-
-    end)
-
-    SetCheckboxTooltip(controls_frame.alt_cb, "Toggle Alt key modifier")
-
-    -- Create a font string for the text "Alt" and position it below the checkbutton
-    controls_frame.alt_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.alt_text:SetText("Alt")
-    controls_frame.alt_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.alt_text, 1.0)
-    controls_frame.alt_text:SetPoint("LEFT", controls_frame.alt_cb, "RIGHT", 4, 0)
-
-    -- Create a ctrl checkbox
-    controls_frame.ctrl_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.ctrl_cb:SetSize(32, 36)
-    controls_frame.ctrl_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.ctrl_cb:SetPoint("CENTER", controls_frame.alt_cb, "CENTER", 110, 0)
-
-    -- Set the OnClick script for the checkbutton
-    controls_frame.ctrl_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            -- Set CTRL modifier and update checkbox state
-            addon.modif.CTRL = true
-            addon.ctrl_checkbox = true
-        else
-            -- Disable CTRL modifier and reset checkbox state
-            addon.modif.CTRL = false
-            addon.ctrl_checkbox = false
-        end
-
-        -- Update the current modifier string and refresh keys based on the new state
-        addon:update_modifier_string()
-        addon:refresh_keys()
-    end)
-
-    SetCheckboxTooltip(controls_frame.ctrl_cb, "Toggle Ctrl key modifier")
-
-    -- Create a font string for the text "Ctrl" and position it below the checkbutton
-    controls_frame.ctrl_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.ctrl_text:SetText("Ctrl")
-    controls_frame.ctrl_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.ctrl_text, 1.0)
-    controls_frame.ctrl_text:SetPoint("LEFT", controls_frame.ctrl_cb, "RIGHT", 4, 0)
-
-    -- Create a shift checkbox
-    controls_frame.shift_cb = CreateFrame("CheckButton", nil, controls_frame, "UICheckButtonArtTemplate")
-    controls_frame.shift_cb:SetSize(32, 36)
-    controls_frame.shift_cb:SetHitRectInsets(0, 0, 0, -10)
-    controls_frame.shift_cb:SetPoint("CENTER", controls_frame.ctrl_cb, "CENTER", 110, 0)
-
-    -- Set the OnClick script for the checkbutton
-    controls_frame.shift_cb:SetScript("OnClick", function(s)
-        if s:GetChecked() then
-            -- Set SHIFT modifier and update checkbox state
-            addon.modif.SHIFT = true
-            addon.shift_checkbox = true
-        else
-            -- Disable SHIFT modifier and reset checkbox state
-            addon.modif.SHIFT = false
-            addon.shift_checkbox = false
-        end
-
-        -- Update the current modifier string and refresh keys based on the new state
-        addon:update_modifier_string()
-        addon:refresh_keys()
-    end)
-
-    SetCheckboxTooltip(controls_frame.shift_cb, "Toggle Shift key modifier")
-
-    -- Create a font string for the text "Shift" and position it below the checkbutton
-    controls_frame.shift_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    controls_frame.shift_text:SetText("Shift")
-    controls_frame.shift_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.shift_text, 1.0)
-    controls_frame.shift_text:SetPoint("LEFT", controls_frame.shift_cb, "RIGHT", 4, 0)
-
-    -- Helper function to set visibility of all control checkboxes
-    local function set_controls_visibility(visible)
-        local controls = {
-            "empty_keys", "interface_keys", "highlight_buttons", "keypress_highlight",
-            "detect_modifier", "dynamic_modifier",
-            "actionbar_mode",
-            "alt", "ctrl", "shift"
-        }
-
-        for _, name in ipairs(controls) do
-            controls_frame[name .. "_cb"]:SetShown(visible)
-            controls_frame[name .. "_text"]:SetShown(visible)
+-- Unticks Alt, Ctrl and Shift and puts the keys back on the layer without a modifier.
+local function clear_modifier_checkboxes(controls_frame)
+    for _, entry in ipairs(MODIFIER_CHECKBOXES) do
+        addon.modif[entry.modifier] = false
+        addon[entry.flag] = false
+        local checkbox = controls_frame[entry.name .. "_cb"]
+        if checkbox then
+            checkbox:SetChecked(false)
         end
     end
 
-    -- Fallback text for Classic versions that don't have these global strings
-    -- Inline texture format: |Tpath:height:width:xoffset:yoffset:texWidth:texHeight:left:right:top:bottom|t
-    -- EditModeUI.blp is 32x256, arrows are at pixel coords calculated from AtlasInfo
-    local ARROW_UP = "|TInterface\\AddOns\\KeyUI\\Media\\Atlas\\editmodeui:11:16:0:3:32:256:1:17:158:169|t"
-    local ARROW_DOWN = "|TInterface\\AddOns\\KeyUI\\Media\\Atlas\\editmodeui:11:16:0:-7:32:256:1:17:145:156|t"
-    local COLLAPSE_TEXT = HUD_EDIT_MODE_COLLAPSE_OPTIONS or ("Collapse options " .. ARROW_UP)
-    local EXPAND_TEXT = HUD_EDIT_MODE_EXPAND_OPTIONS or ("Expand options " .. ARROW_DOWN)
+    -- Every key reads its binding through current_modifier_string. Without this the
+    -- keys stayed on the layer the checkboxes had pinned, with all three unticked.
+    addon:update_modifier_string()
+    addon:refresh_keys()
+end
 
-    -- Function to toggle the controls_expanded value
-    local function toggle_controls_expanded()
+-- Shows or hides the checkboxes and their labels: they belong to the expanded window.
+local function set_controls_visibility(controls_frame, visible)
+    for _, list in ipairs({ OPTION_CHECKBOXES, MODIFIER_CHECKBOXES }) do
+        for _, entry in ipairs(list) do
+            controls_frame[entry.name .. "_cb"]:SetShown(visible)
+            controls_frame[entry.name .. "_text"]:SetShown(visible)
+        end
+    end
+end
+
+-- The line at the bottom that expands and collapses the window, and the divider above it.
+local function build_expander(controls_frame)
+    local expander_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    controls_frame.expander_text = expander_text
+    expander_text:SetText(keyui_settings.controls_expanded and COLLAPSE_TEXT or EXPAND_TEXT)
+    expander_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
+    addon:RegisterFontString(expander_text, 1.0)
+    expander_text:SetTextColor(1, 1, 1)
+
+    expander_text:SetScript("OnMouseDown", function()
         keyui_settings.controls_expanded = not keyui_settings.controls_expanded
 
-        -- Update the expander text and controls visibility based on the new state
         if keyui_settings.controls_expanded then
-            controls_frame.expander_text:SetText(COLLAPSE_TEXT)
+            expander_text:SetText(COLLAPSE_TEXT)
             controls_frame:SetHeight(CONTROL_HEIGHT_EXPANDED)
-            set_controls_visibility(true)
+            set_controls_visibility(controls_frame, true)
         else
-            controls_frame.expander_text:SetText(EXPAND_TEXT)
+            expander_text:SetText(EXPAND_TEXT)
             controls_frame:SetHeight(CONTROL_HEIGHT_COLLAPSED)
-            set_controls_visibility(false)
+            set_controls_visibility(controls_frame, false)
         end
-        controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
-    end
-
-    -- Create Text "Expander"
-    controls_frame.expander_text = controls_frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-
-    -- Set the text based on controls_expanded value
-    if keyui_settings.controls_expanded then
-        controls_frame.expander_text:SetText(COLLAPSE_TEXT)
-    else
-        controls_frame.expander_text:SetText(EXPAND_TEXT)
-    end
-
-    controls_frame.expander_text:SetFont(addon:GetFont(), addon:GetFontSize(1.0))
-    addon:RegisterFontString(controls_frame.expander_text, 1.0)
-    controls_frame.expander_text:SetTextColor(1, 1, 1)
-
-    controls_frame.expander_text:SetScript("OnMouseDown", toggle_controls_expanded) -- Make expander text clickable to toggle state
-
-    -- Set initial visibility of controls based on controls_expanded
-    set_controls_visibility(keyui_settings.controls_expanded)
-
-    -- Create Divider Frame
-    controls_frame.divider_frame = controls_frame:CreateTexture(nil, "ARTWORK")
-    controls_frame.divider_frame:SetTexture("Interface\\FriendsFrame\\UI-FriendsFrame-OnlineDivider")
-    controls_frame.divider_frame:SetPoint("BOTTOM", controls_frame.expander_text, "TOP", 0, 0)
-    controls_frame.divider_frame:SetSize(330, 16)
-
-    controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
-
-    -- Create the "Close" button
-    controls_frame.close_button = addon:CreateCloseButton(controls_frame)
-    controls_frame.close_button:SetPoint("TOPRIGHT", 0, 0)
-    controls_frame.close_button:SetScript("OnClick", function(s)
-        -- The edit dialogs live on this frame, so closing it ends any edit session.
-        -- This used to discard keyboard edits only, leaving a mouse or controller layout
-        -- in edit mode with nothing left on screen to save or discard it.
-        addon:DiscardLayoutEdits()
-        controls_frame:Hide()
+        expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
     end)
 
-    -- Helper function to adjust button and text widths
-    local function adjust_button_width(button, frame_width)
-        local button_width = (frame_width - 32) / 3 -- Calculate 1/3 of the frame width
-        button:SetWidth(button_width) -- Set the button width
+    set_controls_visibility(controls_frame, keyui_settings.controls_expanded)
 
-        local font_string = button:GetFontString()
-        if font_string then
-            font_string:SetWidth(button_width) -- Adjust the text width with some padding
-            font_string:SetJustifyH("CENTER") -- Ensure the text is centered
-        end
+    controls_frame.divider_frame = controls_frame:CreateTexture(nil, "ARTWORK")
+    controls_frame.divider_frame:SetTexture("Interface\\FriendsFrame\\UI-FriendsFrame-OnlineDivider")
+    controls_frame.divider_frame:SetPoint("BOTTOM", expander_text, "TOP", 0, 0)
+    controls_frame.divider_frame:SetSize(330, 16)
+
+    expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
+end
+
+-- A third of the window for each tab, its caption centred in it.
+local function adjust_button_width(button, frame_width)
+    local button_width = (frame_width - 32) / 3
+    button:SetWidth(button_width)
+
+    local font_string = button:GetFontString()
+    if font_string then
+        font_string:SetWidth(button_width)
+        font_string:SetJustifyH("CENTER")
     end
+end
 
-    -- Apply custom font to the tab buttons. Reuse the named font on a rebuild so the font
-    -- registry, keyed by object, keeps one entry for it however CreateFont treats a taken name.
+-- The device tabs below the window, as controls_frame.<device>_button.
+local function build_tabs(controls_frame)
+    -- Reuse the named font on a rebuild so the font registry, keyed by object, keeps one
+    -- entry for it however CreateFont treats a taken name.
     local custom_font = _G["controls_tab_custom_font"] or CreateFont("controls_tab_custom_font")
     custom_font:SetFont(addon:GetFont(), addon:GetFontSize(1.0), "OUTLINE")
     addon:RegisterFontString(custom_font, 1.0, false, "OUTLINE")
 
-    -- Create the keyboard tab button
-    if USE_ATLAS then
-        controls_frame.keyboard_button = CreateFrame("Button", nil, controls_frame, "PanelTabButtonTemplate")
-    else
-        controls_frame.keyboard_button = addon:CreateTabButton(controls_frame)
+    local previous
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        local button
+        if USE_ATLAS then
+            button = CreateFrame("Button", nil, controls_frame, "PanelTabButtonTemplate")
+        else
+            button = addon:CreateTabButton(controls_frame)
+        end
+        controls_frame[device .. "_button"] = button
+        if previous then
+            button:SetPoint("BOTTOMLEFT", previous, "BOTTOMRIGHT", 8, 0)
+        else
+            button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
+        end
+        previous = button
     end
-    controls_frame.keyboard_button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
 
-    -- Create the mouse tab button
-    if USE_ATLAS then
-        controls_frame.mouse_button = CreateFrame("Button", nil, controls_frame, "PanelTabButtonTemplate")
-    else
-        controls_frame.mouse_button = addon:CreateTabButton(controls_frame)
-    end
-    controls_frame.mouse_button:SetPoint("BOTTOMLEFT", controls_frame.keyboard_button, "BOTTOMRIGHT", 8, 0)
-
-    -- Create the controller tab button
-    if USE_ATLAS then
-        controls_frame.controller_button = CreateFrame("Button", nil, controls_frame, "PanelTabButtonTemplate")
-    else
-        controls_frame.controller_button = addon:CreateTabButton(controls_frame)
-    end
-    controls_frame.controller_button:SetPoint("BOTTOMLEFT", controls_frame.mouse_button, "BOTTOMRIGHT", 8, 0)
-
-    -- Show active textures for the current tab
+    -- Lights the tab of the active device and puts its layout menu in place.
     addon:update_tab_textures()
 
-    -- Now, adjust button widths after all buttons are created
-    local frame_width = controls_frame:GetWidth()
-    adjust_button_width(controls_frame.keyboard_button, frame_width)
-    adjust_button_width(controls_frame.mouse_button, frame_width)
-    adjust_button_width(controls_frame.controller_button, frame_width)
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        local button = controls_frame[device .. "_button"]
+        -- Before the caption is set: a tab KeyUI builds itself has no font string yet,
+        -- and gets its caption width when the tab is next shown.
+        adjust_button_width(button, controls_frame:GetWidth())
 
-    -- Set button text and font for the keyboard tab button
-    controls_frame.keyboard_button:SetText("Keyboard")
-    controls_frame.keyboard_button:SetNormalFontObject(custom_font)
-    controls_frame.keyboard_button:SetHighlightFontObject(custom_font)
-    controls_frame.keyboard_button:SetDisabledFontObject(custom_font)
+        button:SetText(addon.DEVICES[device].label)
+        button:SetNormalFontObject(custom_font)
+        button:SetHighlightFontObject(custom_font)
+        button:SetDisabledFontObject(custom_font)
 
-    -- Adjust text properties for the keyboard tab button
-    local text = controls_frame.keyboard_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("TOP", controls_frame.keyboard_button, "TOP", 0, -6)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-    text:SetJustifyH("CENTER") -- Ensure text is centered
+        local text = button:GetFontString()
+        text:ClearAllPoints()
+        text:SetPoint("TOP", button, "TOP", 0, -6)
+        text:SetTextColor(1, 1, 1)
+        text:SetJustifyH("CENTER")
 
-    -- Set OnClick behavior for keyboard tab button
-    controls_frame.keyboard_button:SetScript("OnClick", function(s)
-        addon.active_control_tab = "keyboard"  -- Set the active tab to "keyboard"
-        addon:update_tab_textures()  -- Call the function to update the textures
-        update_slider_value()   -- After switching, update the slider value
-    end)
+        button:SetScript("OnClick", function()
+            addon.active_control_tab = device
+            addon:update_tab_textures()
+            update_slider_value(controls_frame)
+        end)
 
-    -- Set OnShow behavior for keyboard tab button
-    controls_frame.keyboard_button:SetScript("OnShow", function()
-        adjust_button_width(controls_frame.keyboard_button, controls_frame:GetWidth())
-    end)
+        button:SetScript("OnShow", function()
+            adjust_button_width(button, controls_frame:GetWidth())
+        end)
+    end
+end
 
-    -- Set button text and font for the mouse tab button
-    controls_frame.mouse_button:SetText("Mouse")
-    controls_frame.mouse_button:SetNormalFontObject(custom_font)
-    controls_frame.mouse_button:SetHighlightFontObject(custom_font)
-    controls_frame.mouse_button:SetDisabledFontObject(custom_font)
-
-    -- Adjust text properties for the mouse tab button
-    text = controls_frame.mouse_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("TOP", controls_frame.mouse_button, "TOP", 0, -6)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-    text:SetJustifyH("CENTER") -- Ensure text is centered
-
-    -- Set OnClick behavior for mouse tab button
-    controls_frame.mouse_button:SetScript("OnClick", function(s)
-        addon.active_control_tab = "mouse"  -- Set the active tab to "mouse"
-        addon:update_tab_textures()  -- Call the function to update the textures
-        update_slider_value()   -- After switching, update the slider value
-    end)
-
-    -- Set OnShow behavior for mouse tab button
-    controls_frame.mouse_button:SetScript("OnShow", function()
-        adjust_button_width(controls_frame.mouse_button, controls_frame:GetWidth())
-    end)
-
-    -- Set button text and font for the controller tab button
-    controls_frame.controller_button:SetText("Controller")
-    controls_frame.controller_button:SetNormalFontObject(custom_font)
-    controls_frame.controller_button:SetHighlightFontObject(custom_font)
-    controls_frame.controller_button:SetDisabledFontObject(custom_font)
-
-    -- Adjust text properties for the controller tab button
-    text = controls_frame.controller_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("TOP", controls_frame.controller_button, "TOP", 0, -6)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-    text:SetJustifyH("CENTER") -- Ensure text is centered
-
-    -- Set OnClick behavior for controller tab button
-    controls_frame.controller_button:SetScript("OnClick", function(s)
-        addon.active_control_tab = "controller"  -- Set the active tab to "controller"
-        addon:update_tab_textures()  -- Call the function to update the textures
-        update_slider_value()   -- After switching, update the slider value
-    end)
-
-    -- Set OnShow behavior for controller tab button
-    controls_frame.controller_button:SetScript("OnShow", function()
-        adjust_button_width(controls_frame.controller_button, controls_frame:GetWidth())
-    end)
-
-    addon.controls_frame:SetScript("OnShow", function()
+-- What showing and hiding the window does to a layout edit and to the Controls tabs of
+-- the device frames.
+local function wire_show_hide(controls_frame)
+    controls_frame:SetScript("OnShow", function()
         addon:update_tab_visibility()
 
         -- Function to handle layout selection based on the active control tab
@@ -784,7 +492,7 @@ function addon:create_controls()
         addon:DiscardLayoutEdits()
     end)
 
-    addon.controls_frame:SetScript("OnHide", function()
+    controls_frame:SetScript("OnHide", function()
         local frames = { addon.keyboard_frame, addon.mouse_image, addon.controller_frame }
         for _, frame in ipairs(frames) do
             if frame and frame.controls_button then
@@ -794,19 +502,20 @@ function addon:create_controls()
             end
         end
     end)
+end
 
-    -- Create the "Edit Layout" button
-    addon.controls_frame.edit_layout_button = addon:CreateStyledButton(addon.controls_frame, {
+-- The Edit Layout button at the end of the layout row.
+local function build_edit_button(controls_frame)
+    controls_frame.edit_layout_button = addon:CreateStyledButton(controls_frame, {
         width = 160,
         height = 30,
         label = "Edit Layout",
         textureHeight = 43,
         textOffsetY = -1,
     })
-    addon.controls_frame.edit_layout_button:SetPoint("LEFT", controls_frame.layout_text, "RIGHT", 230, 1)
+    controls_frame.edit_layout_button:SetPoint("LEFT", controls_frame.layout_text, "RIGHT", 230, 1)
 
-    -- Attach the OnClick handler to the "Edit Layout" button
-    addon.controls_frame.edit_layout_button:SetScript("OnClick", function()
+    controls_frame.edit_layout_button:SetScript("OnClick", function()
         -- Edit mode moves keys and switches keyboard input on them; both are refused
         -- for secure buttons in combat.
         if addon:IsBlockedByCombat() then
@@ -815,32 +524,34 @@ function addon:create_controls()
 
         addon:BeginLayoutEdit(addon.active_control_tab)
 
-        -- disable modifier
-        addon.modif.ALT = false
-        addon.modif.CTRL = false
-        addon.modif.SHIFT = false
-
-        -- reset checkbox states
-        addon.alt_checkbox = false
-        addon.ctrl_checkbox = false
-        addon.shift_checkbox = false
-        if addon.controls_frame.alt_cb then
-            addon.controls_frame.alt_cb:SetChecked(false)
-        end
-        if addon.controls_frame.ctrl_cb then
-            addon.controls_frame.ctrl_cb:SetChecked(false)
-        end
-        if addon.controls_frame.shift_cb then
-            addon.controls_frame.shift_cb:SetChecked(false)
-        end
-
-        -- Every key reads its binding through current_modifier_string. Without this the
-        -- keys stayed on the layer the checkboxes had pinned, with all three unticked.
-        addon:update_modifier_string()
-        addon:refresh_keys()
+        -- The keys are edited on the layer without a modifier.
+        clear_modifier_checkboxes(addon.controls_frame)
 
         addon.controls_frame:Hide()
     end)
+end
+
+function addon:create_controls()
+    local controls_frame = build_window()
+
+    build_size_row(controls_frame)
+    build_option_checkboxes(controls_frame)
+    build_modifier_row(controls_frame)
+    build_expander(controls_frame)
+
+    controls_frame.close_button = addon:CreateCloseButton(controls_frame)
+    controls_frame.close_button:SetPoint("TOPRIGHT", 0, 0)
+    controls_frame.close_button:SetScript("OnClick", function()
+        -- The edit dialogs live on this frame, so closing it ends any edit session.
+        -- This used to discard keyboard edits only, leaving a mouse or controller layout
+        -- in edit mode with nothing left on screen to save or discard it.
+        addon:DiscardLayoutEdits()
+        controls_frame:Hide()
+    end)
+
+    build_tabs(controls_frame)
+    wire_show_hide(controls_frame)
+    build_edit_button(controls_frame)
 
     return controls_frame
 end
@@ -917,50 +628,26 @@ local function device_shown(frame_field)
     return frame ~= nil and frame:IsShown()
 end
 
--- Helper function to update tab visibility and positioning
+-- The tabs of the devices on screen, side by side from the left of the window.
 function addon:update_tab_visibility()
     local controls_frame = addon.controls_frame
 
-    -- Hide all tabs initially
-    controls_frame.keyboard_button:Hide()
-    controls_frame.mouse_button:Hide()
-    controls_frame.controller_button:Hide()
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        controls_frame[device .. "_button"]:Hide()
+    end
 
-    -- Position tracker for leftmost tab
     local previous_button = nil
-
-    -- Show and position the Keyboard tab if enabled
-    if device_shown("keyboard_frame") then
-        controls_frame.keyboard_button:ClearAllPoints() -- Reset previous points
-        controls_frame.keyboard_button:Show()
-        if not previous_button then
-            controls_frame.keyboard_button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
-        else
-            controls_frame.keyboard_button:SetPoint("BOTTOMLEFT", previous_button, "BOTTOMRIGHT", 8, 0)
-        end
-        previous_button = controls_frame.keyboard_button
-    end
-
-    -- Show and position the Mouse tab if enabled
-    if device_shown("mouse_image") then
-        controls_frame.mouse_button:ClearAllPoints() -- Reset previous points
-        controls_frame.mouse_button:Show()
-        if not previous_button then
-            controls_frame.mouse_button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
-        else
-            controls_frame.mouse_button:SetPoint("BOTTOMLEFT", previous_button, "BOTTOMRIGHT", 8, 0)
-        end
-        previous_button = controls_frame.mouse_button
-    end
-
-    -- Show and position the Controller tab if enabled
-    if device_shown("controller_frame") then
-        controls_frame.controller_button:ClearAllPoints() -- Reset previous points
-        controls_frame.controller_button:Show()
-        if not previous_button then
-            controls_frame.controller_button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
-        else
-            controls_frame.controller_button:SetPoint("BOTTOMLEFT", previous_button, "BOTTOMRIGHT", 8, 0)
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        if device_shown(addon.DEVICES[device].frame) then
+            local button = controls_frame[device .. "_button"]
+            button:ClearAllPoints() -- Reset previous points
+            button:Show()
+            if not previous_button then
+                button:SetPoint("TOPLEFT", controls_frame, "BOTTOMLEFT", 8, 0)
+            else
+                button:SetPoint("BOTTOMLEFT", previous_button, "BOTTOMRIGHT", 8, 0)
+            end
+            previous_button = button
         end
     end
 end

@@ -59,6 +59,56 @@ T.case("the window shows what was saved", function()
         tostring(controls.empty_keys_cb:IsShown()))
 end)
 
+-- Where the controls sit in the window: two columns of options, the modifiers in a row.
+T.case("where the controls sit", function()
+    open_controls("keyboard")
+    local function at(widget)
+        local point, relative, relative_point, x, y = widget:GetPoint()
+        local name = "?"
+        for field, value in pairs(controls) do
+            if value == relative then name = field end
+        end
+        return ("%s %s %s %g %g"):format(tostring(point), relative == controls and "window" or name,
+            tostring(relative_point), x or 0, y or 0)
+    end
+    local wanted = {
+        { "layout_text", "LEFT window TOPLEFT 25 -40" },
+        { "size_label_text", "LEFT window TOPLEFT 25 -110" },
+        { "size_slider", ("LEFT window TOPLEFT %g -110"):format(500 / 4.5 + 16) },
+        { "size_value_text", "BOTTOM size_slider TOP 0 -6" },
+        { "back_button", "RIGHT size_slider LEFT -4 0" },
+        { "forward_button", "LEFT size_slider RIGHT 4 0" },
+        { "empty_keys_cb", "LEFT window TOPLEFT 19 -160" },
+        { "interface_keys_cb", "LEFT window TOPLEFT 19 -195" },
+        { "highlight_buttons_cb", "LEFT window TOPLEFT 19 -230" },
+        { "actionbar_mode_cb", "LEFT window TOPLEFT 19 -265" },
+        { "detect_modifier_cb", "LEFT window TOPLEFT 250 -160" },
+        { "dynamic_modifier_cb", "LEFT window TOPLEFT 250 -195" },
+        { "keypress_highlight_cb", "LEFT window TOPLEFT 250 -230" },
+        { "alt_cb", "CENTER window TOP -130 -315" },
+        { "ctrl_cb", "CENTER alt_cb CENTER 110 0" },
+        { "shift_cb", "CENTER ctrl_cb CENTER 110 0" },
+        { "empty_keys_text", "LEFT empty_keys_cb RIGHT 10 0" },
+        { "keypress_highlight_text", "LEFT keypress_highlight_cb RIGHT 10 0" },
+        { "alt_text", "LEFT alt_cb RIGHT 4 0" },
+        { "shift_text", "LEFT shift_cb RIGHT 4 0" },
+        { "expander_text", "CENTER window BOTTOM 0 30" },
+        { "divider_frame", "BOTTOM expander_text TOP 0 0" },
+        { "edit_layout_button", "LEFT layout_text RIGHT 230 1" },
+    }
+    for _, entry in ipairs(wanted) do
+        T.check(at(controls[entry[1]]) == entry[2], "%s sits at %s", entry[1], at(controls[entry[1]]))
+    end
+    local captions = {}
+    for _, name in ipairs({ "empty_keys", "interface_keys", "highlight_buttons", "keypress_highlight", "detect_modifier",
+        "dynamic_modifier", "actionbar_mode", "alt", "ctrl", "shift" }) do
+        captions[#captions + 1] = tostring(controls[name .. "_text"]:GetText())
+    end
+    T.check(table.concat(captions, ", ") == "Empty Keys, Interface Binds, Hover Highlight, Keypress Highlight, "
+        .. "Detect Modifier, Dynamic Modifier, Action Bar Mode, Alt, Ctrl, Shift", "the captions read %s",
+        table.concat(captions, ", "))
+end)
+
 T.case("the expander", function()
     open_controls("keyboard")
     local names = { "empty_keys", "interface_keys", "highlight_buttons", "keypress_highlight", "detect_modifier",
@@ -333,8 +383,51 @@ T.case("the tabs", function()
     T.check(not controls.mouse_button:IsShown() and controls.keyboard_button:IsShown() and controls.controller_button:IsShown(),
         "tabs with the mouse closed: keyboard %s, mouse %s, controller %s", tostring(controls.keyboard_button:IsShown()),
         tostring(controls.mouse_button:IsShown()), tostring(controls.controller_button:IsShown()))
+    -- The tabs that are left close ranks, each a third of the window wide.
+    local function tab_at(tab)
+        local point, relative, relative_point, x, y = tab:GetPoint()
+        return ("%s %s %s %g %g"):format(tostring(point), relative == controls and "window"
+            or relative == controls.keyboard_button and "keyboard" or relative == controls.mouse_button and "mouse" or "?",
+            tostring(relative_point), x, y)
+    end
+    T.check(tab_at(controls.keyboard_button) == "TOPLEFT window BOTTOMLEFT 8 0"
+        and tab_at(controls.controller_button) == "BOTTOMLEFT keyboard BOTTOMRIGHT 8 0",
+        "with the mouse closed the tabs sit at %s and %s", tab_at(controls.keyboard_button), tab_at(controls.controller_button))
     controls:Hide()
     addon:SetDeviceShown("mouse", true)
+    H.flush()
+    open_controls("mouse")
+    T.check(tab_at(controls.keyboard_button) == "TOPLEFT window BOTTOMLEFT 8 0"
+        and tab_at(controls.mouse_button) == "BOTTOMLEFT keyboard BOTTOMRIGHT 8 0"
+        and tab_at(controls.controller_button) == "BOTTOMLEFT mouse BOTTOMRIGHT 8 0",
+        "all three tabs sit at %s, %s and %s", tab_at(controls.keyboard_button), tab_at(controls.mouse_button),
+        tab_at(controls.controller_button))
+    for device, tab in pairs(tabs) do
+        local caption = tab:GetFontString()
+        T.check(tab:GetWidth() == 156 and caption:GetWidth() == 156 and tab:GetText()
+            == device:sub(1, 1):upper() .. device:sub(2), "the %s tab is %s wide, its caption '%s' %s", device,
+            tostring(tab:GetWidth()), tostring(tab:GetText()), tostring(caption:GetWidth()))
+    end
+    controls:Hide()
+end)
+
+-- Edit Layout starts on the layer without a modifier, and remembers none.
+T.case("Edit Layout unticks the modifiers", function()
+    open_controls("keyboard")
+    local key = T.key("keyboard", "1")
+    controls.shift_cb:Click()
+    controls.ctrl_cb:Click()
+    H.flush()
+    controls.edit_layout_button:Click()
+    H.flush()
+    T.check(not addon.modif.SHIFT and not addon.modif.CTRL and addon.shift_checkbox == false and addon.ctrl_checkbox == false
+        and not controls.shift_cb:GetChecked() and not controls.ctrl_cb:GetChecked(),
+        "after Edit Layout: held %s/%s, remembered %s/%s, ticked %s/%s", tostring(addon.modif.SHIFT), tostring(addon.modif.CTRL),
+        tostring(addon.shift_checkbox), tostring(addon.ctrl_checkbox), tostring(controls.shift_cb:GetChecked()),
+        tostring(controls.ctrl_cb:GetChecked()))
+    T.check(addon.current_modifier_string == "" and slot_of(key) == 1, "the keys are on layer '%s', key 1 shows slot %s",
+        tostring(addon.current_modifier_string), tostring(slot_of(key)))
+    addon.edit_layout_dialog.cancel_button:Click()
     H.flush()
 end)
 
