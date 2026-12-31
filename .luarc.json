@@ -2,7 +2,6 @@
     "runtime.version": "Lua 5.1",
     "diagnostics.globals": [
         "keyui_settings",
-        "UIDROPDOWNMENU_MENU_VALUE",
         "BindPadCore",
         "LibStub",
         "C_AddOns",
@@ -26,9 +25,6 @@
         "PickupAction",
         "PlaceAction",
         "ClearCursor",
-        "ToggleDropDownMenu",
-        "UIDropDownMenu_CreateInfo",
-        "UIDropDownMenu_AddButton",
         "Settings",
         "PickupSpell",
         "GetSpellInfo",

@@ -2,23 +2,6 @@ local _, addon = ...
 
 -- Use centralized version detection from VersionCompat.lua
 
--- Save the position and scale of the mouse holder
-function addon:save_mouse_position()
-    if not addon.mouse_image then
-        return
-    end
-
-    local x, y = addon.mouse_image:GetCenter()
-    if not x or not y then
-        return
-    end
-
-    keyui_settings.mouse_position = keyui_settings.mouse_position or {}
-    keyui_settings.mouse_position.x = x
-    keyui_settings.mouse_position.y = y
-    keyui_settings.mouse_position.scale = addon.mouse_image:GetScale()
-end
-
 function addon:create_mouse_image()
     local mouse_image = CreateFrame("Frame", "keyui_mouse_image", UIParent)
     addon.mouse_image = mouse_image
@@ -57,7 +40,7 @@ function addon:create_mouse_image()
     mouse_image.close_button = addon:CreateExitButton(mouse_image)
     mouse_image.close_button:SetPoint("TOPRIGHT", mouse_image, "TOPRIGHT", 0, 0)
     mouse_image.close_button:SetScript("OnClick", function(s)
-        addon:discard_mouse_changes()
+        addon:DiscardLayoutChanges("mouse")
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
@@ -73,14 +56,11 @@ function addon:create_mouse_image()
 
 
     -- Closing (discarding edits) and showing are handled by the hooks in
-    -- addon:get_mouse_image and on_frame_hide (Core.lua).
+    -- addon:GetDeviceFrame and on_frame_hide (Core.lua).
 
     -- Create arrow-up button for toggle menu (left of close button)
     mouse_image.menu_button = addon:CreateArrowUpButton(mouse_image)
     mouse_image.menu_button:SetPoint("TOPRIGHT", mouse_image.close_button, "TOPLEFT", -2, 0)
-
-    -- Store the bg_setting on the frame for UpdateAllToggleVisuals compatibility
-    mouse_image._bg_setting = "show_mouse_graphic"
 
     -- Open context menu above the button
     mouse_image.menu_button:SetScript("OnClick", function(self)
@@ -123,24 +103,14 @@ function addon:create_mouse_frame()
     return mouse_frame
 end
 
--- Returns true once saved, false for a refused name, "pending" while the player is asked
--- whether to replace another custom layout (`force` skips that question).
-function addon:save_mouse_layout(layout_name, force)
-    local name, pending = addon:CheckLayoutSaveName("mouse", layout_name, force)
-    if not name then
-        return pending or false
-    end
+-- The keys on screen as the rows of a layout, for addon:SaveDeviceLayout.
+function addon:capture_mouse_layout()
+    local rows = {}
 
-    print("KeyUI: Saved the new mouse layout '" .. name .. "'.")
-
-    -- Initialize a new table for the saved layout
-    keyui_settings.layout_edited_mouse[name] = {}
-
-    -- Iterate through all mouse buttons to save their data
     for _, button in ipairs(addon.keys_mouse) do
         if button:IsVisible() then
             -- Save button properties: label, position, width, and height
-            keyui_settings.layout_edited_mouse[name][#keyui_settings.layout_edited_mouse[name] + 1] = {
+            rows[#rows + 1] = {
                 button.raw_key,                                                -- Button name
                 floor(button:GetLeft() - addon.mouse_frame:GetLeft() + 0.5),   -- X position
                 floor(button:GetTop() - addon.mouse_frame:GetTop() + 0.5),     -- Y position
@@ -150,65 +120,8 @@ function addon:save_mouse_layout(layout_name, force)
         end
     end
 
-    -- Clear the current layout and assign the new one
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[name] = keyui_settings.layout_edited_mouse[name]
-    -- The same bookkeeping as selecting a layout; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_mouse.currentboard = name
-
-    -- Remove Mouse edited flag
-    addon.keys_mouse_edited = false
-    if addon.mouse_image.edit_frame then
-        addon.mouse_image.edit_frame:Hide()
-    end
-
-    -- Refresh the keys and update the dropdown menu
-    addon:refresh_layouts()
-
-    if addon.mouse_selector then
-        addon.mouse_selector:SetDefaultText(name)
-    end
-    return true
+    return rows
 end
-
--- Discards any changes made to the mouse layout and resets the Control UI state
-function addon:discard_mouse_changes()
-    -- Nothing moved while the device stayed locked and unedited, so the keys on screen
-    -- already match the saved layout. Rebuilding them anyway made every close button run
-    -- a full refresh_layouts right before hiding the frame.
-    local needs_rebuild = addon.mouse_locked == false or addon.keys_mouse_edited == true
-
-    if addon.keys_mouse_edited == true then
-        -- Print message to the player
-        print("KeyUI: Changes discarded.")
-    end
-
-    -- Remove mouse locked flag
-    addon.mouse_locked = true
-    -- The key still under the pointer gets no OnLeave; stop it taking key input now.
-    addon:ReleaseKeyCapture()
-
-    -- Remove mouse edited flag
-    addon.keys_mouse_edited = false
-    if addon.mouse_image.edit_frame then
-        addon.mouse_image.edit_frame:Hide()
-    end
-
-    -- With the edit gone the question about it has nothing left to ask.
-    if not addon:GetEditedDevice() then
-        addon:HideEditResumePrompt()
-    end
-
-    if needs_rebuild then
-        addon:refresh_layouts()
-    end
-end
-
-local modifier_keys = {
-    LALT = true, RALT = true,
-    LCTRL = true, RCTRL = true,
-    LSHIFT = true, RSHIFT = true,
-}
 
 function addon:generate_mouse_key_frames()
     local active_count = 0
@@ -240,214 +153,15 @@ function addon:generate_mouse_key_frames()
 
             addon.keys_mouse[active_count] = button
             button:ClearAllPoints()
-            -- save_mouse_layout stores the offset from the frame's left edge, so anchor
+            -- capture_mouse_layout stores the offset from the frame's left edge, so anchor
             -- from the left as well. TOPRIGHT only round-tripped while every button was
             -- exactly as wide as the frame.
             button:SetPoint("TOPLEFT", addon.mouse_frame, "TOPLEFT", button_data[2], button_data[3])
             button.raw_key = button_data[1]
-            button.is_modifier = modifier_keys[button.raw_key] or false
             button:Show()
         end
     end
 
     -- Click-through is applied once by the caller (refresh_layouts), not once per device.
     addon:ReleaseUnusedKeyButtons("mouse", active_count, addon.keys_mouse)
-end
-
--- Create a new button to the main mouse image frame.
-function addon:create_mouse_buttons(index)
-
-    -- Secure action button: allows combat clicks and drag/drop on action slots.
-    -- ActionButtonSpellFXTemplate adds spell cast/channel/empower animations (Mainline clients: Retail, Forever).
-    local name = "KeyUIButton_mouse_" .. (index or 0)
-    local templates = addon.VERSION.isModern
-        and "SecureActionButtonTemplate, ActionButtonSpellFXTemplate"
-        or  "SecureActionButtonTemplate"
-    local mouse_button = CreateFrame("CheckButton", name, addon.mouse_image, templates)
-
-    -- Release-only clicks, and no action on right-click; see InitSecureClickAttributes.
-    addon:InitSecureClickAttributes(mouse_button)
-    mouse_button:RegisterForDrag("LeftButton", "RightButton")
-    mouse_button:EnableMouse(true)
-    -- Keyboard, wheel and gamepad input only while hovered in edit mode; see
-    -- SetKeyCaptureEnabled.
-    mouse_button:SetMovable(true)
-    mouse_button:SetClampedToScreen(true)
-
-    -- Add Background Texture
-    local background = mouse_button:CreateTexture(nil, "BACKGROUND")
-    background:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\actionbutton_bg")
-    background:SetWidth(44)
-    background:SetHeight(44)
-    background:SetPoint("CENTER", mouse_button, "CENTER", 0, 0)
-    mouse_button.background = background
-
-    -- Add Border Texture
-    local border = mouse_button:CreateTexture(nil, "OVERLAY")
-    addon:SetTexture(border, "UI-HUD-ActionBar-IconFrame",
-        "Interface\\AddOns\\KeyUI\\Media\\Atlas\\CombatAssistantSingleButton",
-        {0.707031, 0.886719, 0.248047, 0.291992})
-    border:SetAllPoints()
-    mouse_button.border = border
-
-    -- Mouse Keybind text string on the top right of the button (e.g. a-c-s-1)
-    mouse_button.short_key = mouse_button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    mouse_button.short_key:SetTextColor(1, 1, 1)
-    mouse_button.short_key:SetHeight(20)
-    --mouse_button.short_key:SetWidth(42)   -- will be calculated in addon:set_key
-    mouse_button.short_key:SetPoint("TOP", mouse_button, "TOP", 0, -6)
-    mouse_button.short_key:SetJustifyH("RIGHT")
-    mouse_button.short_key:SetJustifyV("TOP")
-    mouse_button.short_key:Show()
-
-    -- Font string to display the interface action text (toggled by function addon:create_action_labels)
-    mouse_button.readable_binding = mouse_button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    mouse_button.readable_binding:SetFont(addon:GetCondensedFont(), addon:GetFontSize(0.75), "OUTLINE")
-    addon:RegisterFontString(mouse_button.readable_binding, 0.75, true, "OUTLINE")
-    mouse_button.readable_binding:SetTextColor(1, 1, 1)
-    mouse_button.readable_binding:SetHeight(25)
-    --mouse_button.readable_binding:SetWidth(46)    -- will be calculated in addon:create_action_labels
-    mouse_button.readable_binding:SetPoint("BOTTOM", mouse_button, "BOTTOM", 1, 6)
-    mouse_button.readable_binding:SetJustifyV("BOTTOM")
-    mouse_button.readable_binding:SetText("")
-
-    -- Icon texture for the button.
-    mouse_button.icon = mouse_button:CreateTexture(nil, "ARTWORK")
-    --mouse_button.icon:SetSize(44, 44) -- Default size will be set in addon:generate_mouse_key_frames
-    mouse_button.icon:SetPoint("CENTER", mouse_button, "CENTER", 0, 0)
-    mouse_button.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-
-    -- Cooldown overlay
-    mouse_button.cooldown = addon.CreateCooldownFrame(mouse_button)
-    -- Stack / charge count
-    mouse_button.count_text = addon.CreateCountText(mouse_button)
-    -- Charge recharge cooldown (separate ring, no swipe)
-    mouse_button.charge_cooldown = addon.CreateChargeCooldownFrame(mouse_button)
-    -- Loss-of-Control cooldown (red swipe for stun/fear/etc.)
-    mouse_button.loc_cooldown = addon.CreateLoCCooldownFrame(mouse_button)
-    -- Auto-attack / auto-shot flash overlay
-    mouse_button.flash_texture = addon.CreateFlashTexture(mouse_button)
-    -- Equipped item border (green border when item is equipped)
-    mouse_button.equipped_border = addon.CreateEquippedBorder(mouse_button)
-    -- Pet auto-cast rotating dots overlay
-    mouse_button.autocast_overlay = addon.CreateAutoCastOverlay(mouse_button, name)
-
-    -- Highlight texture for the button.
-    mouse_button.highlight = mouse_button:CreateTexture(nil, "ARTWORK")
-    mouse_button.highlight:SetSize(44, 44)
-    mouse_button.highlight:SetPoint("CENTER", mouse_button, "CENTER", 0, 0)
-    mouse_button.highlight:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-    mouse_button.highlight:Hide()
-
-    -- Keypress highlight border (brief glow when key is pressed)
-    mouse_button.keypress_highlight = CreateFrame("Frame", nil, mouse_button, "BackdropTemplate")
-    mouse_button.keypress_highlight:SetPoint("TOPLEFT", mouse_button, "TOPLEFT", -3, 3)
-    mouse_button.keypress_highlight:SetPoint("BOTTOMRIGHT", mouse_button, "BOTTOMRIGHT", 3, -3)
-    mouse_button.keypress_highlight:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16 })
-    mouse_button.keypress_highlight:SetBackdropBorderColor(1, 1, 1, 1)
-    mouse_button.keypress_highlight:SetFrameLevel(mouse_button:GetFrameLevel() + 5)
-    mouse_button.keypress_highlight:Hide()
-
-    -- Edit mode: hover a key and press a key, turn the wheel or press a gamepad button
-    -- to rename it.
-    addon:InstallKeyEditHandlers(mouse_button,
-        function() return addon.mouse_locked == false end,
-        function() addon.keys_mouse_edited = true end)
-
-    mouse_button:SetScript("OnEnter", function(self)
-        addon.current_hovered_button = mouse_button -- save the current hovered button to re-trigger tooltip
-        addon:button_mouse_over(mouse_button)
-
-        -- Only in edit mode. This used to switch input on for every hover, in combat too
-        -- (a blocked call on a secure button), and once an edit session had installed the
-        -- handlers, a keypress over a locked key renamed it and was swallowed.
-        addon:SetKeyCaptureEnabled(mouse_button, addon.mouse_locked == false and not addon.is_moving)
-
-        addon:show_pushed_texture(self.active_slot)
-    end)
-
-    mouse_button:SetScript("OnLeave", function()
-        addon.current_hovered_button = nil -- Clear the current hovered button
-        GameTooltip:Hide()
-        if addon.keyui_tooltip_frame then addon.keyui_tooltip_frame:Hide() end
-        addon:SetKeyCaptureEnabled(mouse_button, false)
-
-        if addon.current_pushed_button then
-            addon.current_pushed_button:Hide()
-            addon.current_pushed_button = nil -- Clear the current pushed button
-        end
-    end)
-
-    -- Drag start: pick up action from slot (locked mode only, outside combat).
-    mouse_button:SetScript("OnDragStart", function(self, mousebutton)
-        if addon.mouse_locked ~= false and mousebutton == "LeftButton" then
-            addon:handle_action_drag(self)
-        end
-    end)
-
-    -- Receive drag: place action into slot (locked mode only, outside combat).
-    mouse_button:SetScript("OnReceiveDrag", function(self)
-        if addon.mouse_locked ~= false then
-            addon:handle_action_drag(self)
-        end
-    end)
-
-    mouse_button:SetScript("OnMouseDown", function(self, mousebutton)
-        if mousebutton == "LeftButton" then
-            if addon.mouse_locked == false then
-                addon:handle_drag_or_size(self, mousebutton)
-                addon.keys_mouse_edited = true
-            end
-            -- Locked: AnyUp fires UseAction on mouse release, and cursor-drops are
-            -- handled natively by OnReceiveDrag (like Blizzard's ActionButton).
-        elseif mousebutton ~= "RightButton" then
-            -- Right-click opens the context menu on release; see create_keyboard_buttons.
-            if addon.mouse_locked == false then
-                addon:handle_key_down(self, mousebutton)
-                addon.keys_mouse_edited = true
-            end
-        end
-    end)
-
-    mouse_button:SetScript("OnMouseUp", function(self, mousebutton)
-        if mousebutton == "LeftButton" then
-            if addon.mouse_locked == false then
-                addon:handle_release(self, mousebutton)
-            end
-        elseif mousebutton == "RightButton" then
-            addon.current_clicked_key = self    -- save the current clicked key
-            addon.current_slot = self.slot      -- save the current clicked slot
-            MenuUtil.CreateContextMenu(self, addon.context_menu_generator)
-        end
-    end)
-
-    return mouse_button
-end
-
-function addon:generate_mouse_layout(layout_name)
-    -- Validate layout_name
-    if not layout_name or layout_name == "" then
-        return
-    end
-
-    -- Discard Mouse Editor Changes
-    if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-        addon:discard_mouse_changes()
-    end
-
-    -- Check whether the layout exists
-    local layout = addon:ResolveLayoutByName(addon.default_mouse_layouts,
-        keyui_settings.layout_edited_mouse, keyui_settings.layout_current_mouse, layout_name)
-    if not layout then
-        print("Error: Mouse layout " .. layout_name .. " not found.")
-        return
-    end
-
-    -- Update settings
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[layout_name] = layout
-    keyui_settings.key_bind_settings_mouse.currentboard = layout_name
-
-    -- Reload layouts
-    --addon:refresh_layouts()
 end

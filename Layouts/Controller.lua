@@ -120,3 +120,14 @@ addon.default_controller_layouts = {
 
     }
 }
+
+-- The built-in layouts in the order the layout menu of the Controls window lists them.
+addon.controller_layout_menu = { "xbox", "ds4", "ds5", "deck" }
+
+-- What a built-in layout is called in that menu.
+addon.controller_layout_names = {
+    ["xbox"] = "Xbox",
+    ["ds4"] = "Playstation 4",
+    ["ds5"] = "Playstation 5",
+    ["deck"] = "Steam Deck",
+}

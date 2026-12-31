@@ -62,6 +62,7 @@ files["Mappings.lua"] = { read_globals = action_buttons }
 -- runtime checks (COMPATIBILITY.md, "Deprecated names"). Anywhere else they are an error.
 local deprecated_fallbacks = { read_globals = wow.deprecated }
 files["Core.lua"] = deprecated_fallbacks
+files["Core/Overlays.lua"] = deprecated_fallbacks
 files["Frames/ActionButton.lua"] = deprecated_fallbacks
 
 -- The headless harness: wow.lua is the stand-in client and sets the WoW globals it
@@ -73,7 +74,7 @@ local stand_in = {
     -- Lua aliases and globals the client defines in C, or that KeyUI reaches only
     -- through _G[...]; the stand-in sets them like the client does.
     "tremove", "format", "strsplit", "strtrim", "WorldFrame", "IsModifiedClick", "IsSpellKnown",
-    "SPELLS", "UNBIND", "INTERFACE_LABEL", "ToggleAutoCastPetAction",
+    "SPELLS", "UNBIND", "INTERFACE_LABEL",
     "BINDING_HEADER_MOVEMENT", "BINDING_NAME_MOVEFORWARD", "ADDONS",
 }
 for _, list in ipairs({ wow.globals, wow.deprecated, libraries }) do

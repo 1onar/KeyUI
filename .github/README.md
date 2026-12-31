@@ -23,7 +23,7 @@ KeyUI is a powerful tool that allows you to visualize and customize your keyboar
 ### **2. Pre-Made Layouts**  
 - Access pre-designed layouts for popular keyboards, mice, and controllers.  
   - **Keyboards:** ISO, ANSI, DVORAK, Razer, Logitech, Azeron, ZSA, MoErgo.  
-  - **Mice:** Side-button layouts from 3 to 14 buttons.  
+  - **Mice:** Side-button layouts from 2 to 14 buttons.  
   - **Controllers:** Xbox, PS4, PS5, Steam Deck.
 
 ### **3. Easy Customization**  
@@ -95,7 +95,7 @@ KeyUI integrates seamlessly with popular addons, including:
 - **Tidy the Windows:** The arrow menu on each window turns the background or mouse picture off; **Fill Gaps** closes the gaps between keyboard keys without it. **Buttons** (also under Options → Frame Buttons) shows the buttons on top of the windows faded, only on mouseover, or never.  
 - **Key Look:** **Key Style** (keyboard arrow menu, or Options → Keys) draws the keys as keycaps or flat with full-size icons; **Key Opacity** makes the keys on every window see-through.  
 - **In Combat:** Options → When Combat Starts (or the arrow menu → Combat) decides what an open KeyUI does on a pull: close, hide and come back as it was after the fight, or stay open. With hide and come back, a layout edit that the fight interrupts is kept, and KeyUI asks whether to go on with it.  
-- **Chat Commands:** `/keyui options` opens the options, `/keyui controls` the Controls window.  
+- **Chat Commands:** `/keyui toggle` opens or closes KeyUI, `/keyui options` opens the options, `/keyui controls` the Controls window.  
 
 ---
 

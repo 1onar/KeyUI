@@ -4,7 +4,28 @@ local _, addon = ...
 local category, layout = Settings.RegisterVerticalLayoutCategory("KeyUI")
 addon.settingsCategory = category
 
+-- The settings of the panel as { variable, getter }, in the order they are registered.
+local panel_settings = {}
+
+local function register_proxy(variable, var_type, name, default, get, set)
+    panel_settings[#panel_settings + 1] = { variable, get }
+    return Settings.RegisterProxySetting(category, variable, var_type, name, default, get, set)
+end
+
+-- Hands every setting of the panel its current value, after a reset. The value is the one
+-- the setting has already, so the client does not call the setter again (no second
+-- "Minimap button enabled" and the like), but it does tell the open panel to redraw the
+-- control: SettingMixin:ApplyValue compares before it sets and always ends with
+-- TriggerValueChanged (Blizzard_Settings_Shared/Blizzard_Setting.lua, all five clients).
+function addon:RefreshSettingsPanel()
+    for _, entry in ipairs(panel_settings) do
+        Settings.SetValue(entry[1], entry[2]())
+    end
+end
+
 local function InitializeSettingsPanel()
+    local SETTINGS = addon.SETTINGS
+
     -- Minimap Button Setting
     local function GetMinimapValue()
         return not keyui_settings.minimap.hide
@@ -22,8 +43,7 @@ local function InitializeSettingsPanel()
         end
     end
 
-    local minimapSetting = Settings.RegisterProxySetting(
-        category,
+    local minimapSetting = register_proxy(
         "KEYUI_MINIMAP_BUTTON",
         Settings.VarType.Boolean,
         "Minimap Button",
@@ -33,39 +53,38 @@ local function InitializeSettingsPanel()
     )
     Settings.CreateCheckbox(category, minimapSetting, "Show or hide the minimap button")
 
+    -- Show Keyboard / Mouse / Controller: which devices KeyUI opens with. Proxy settings,
+    -- so that an open KeyUI shows or hides the device at once (addon:SetDeviceShown).
     -- Show Keyboard Setting
-    local showKeyboardSetting = Settings.RegisterAddOnSetting(
-        category,
+    local showKeyboardSetting = register_proxy(
         "KEYUI_SHOW_KEYBOARD",
-        "show_keyboard",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Keyboard",
-        Settings.Default.False
+        SETTINGS.show_keyboard.default,
+        function() return keyui_settings.show_keyboard == true end,
+        function(value) addon:SetDeviceShown("keyboard", value) end
     )
     Settings.CreateCheckbox(category, showKeyboardSetting, "Show or hide the keyboard frame")
 
     -- Show Mouse Setting
-    local showMouseSetting = Settings.RegisterAddOnSetting(
-        category,
+    local showMouseSetting = register_proxy(
         "KEYUI_SHOW_MOUSE",
-        "show_mouse",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Mouse",
-        Settings.Default.False
+        SETTINGS.show_mouse.default,
+        function() return keyui_settings.show_mouse == true end,
+        function(value) addon:SetDeviceShown("mouse", value) end
     )
     Settings.CreateCheckbox(category, showMouseSetting, "Show or hide the mouse frame")
 
     -- Show Controller Setting
-    local showControllerSetting = Settings.RegisterAddOnSetting(
-        category,
+    local showControllerSetting = register_proxy(
         "KEYUI_SHOW_CONTROLLER",
-        "show_controller",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Controller",
-        Settings.Default.False
+        SETTINGS.show_controller.default,
+        function() return keyui_settings.show_controller == true end,
+        function(value) addon:SetDeviceShown("controller", value) end
     )
     Settings.CreateCheckbox(category, showControllerSetting, "Show or hide the controller frame")
 
@@ -79,12 +98,11 @@ local function InitializeSettingsPanel()
         return container:GetData()
     end
 
-    local frameButtonsSetting = Settings.RegisterProxySetting(
-        category,
+    local frameButtonsSetting = register_proxy(
         "KEYUI_FRAME_BUTTONS",
         Settings.VarType.String,
         "Frame Buttons",
-        "transparent",
+        SETTINGS.frame_buttons.default,
         function() return keyui_settings.frame_buttons end,
         function(value) addon:SetFrameButtonsMode(value) end
     )
@@ -102,12 +120,11 @@ local function InitializeSettingsPanel()
         return container:GetData()
     end
 
-    local keyStyleSetting = Settings.RegisterProxySetting(
-        category,
+    local keyStyleSetting = register_proxy(
         "KEYUI_KEY_STYLE",
         Settings.VarType.String,
         "Key Style",
-        "keycap",
+        SETTINGS.key_style.default,
         function() return addon:GetKeyStyle() end,
         function(value) addon:SetKeyStyle(value) end
     )
@@ -115,17 +132,17 @@ local function InitializeSettingsPanel()
         "How the keyboard keys are drawn: Keycap (a raised edge below the icon) or Flat (the icon fills the key)")
 
     -- Stored as 0.2 to 1, shown in percent
-    local keyOpacitySetting = Settings.RegisterProxySetting(
-        category,
+    local keyOpacitySetting = register_proxy(
         "KEYUI_KEY_OPACITY",
         Settings.VarType.Number,
         "Key Opacity",
-        100,
+        SETTINGS.key_opacity.default * 100,
         function() return math.floor((keyui_settings.key_opacity or 1) * 100 + 0.5) end,
         function(value) addon:SetKeyOpacity(value / 100) end
     )
 
-    local keyOpacityOptions = Settings.CreateSliderOptions(20, 100, 5)
+    local keyOpacityOptions = Settings.CreateSliderOptions(
+        SETTINGS.key_opacity.min * 100, SETTINGS.key_opacity.max * 100, 5)
     keyOpacityOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
         function(value) return ("%d%%"):format(value) end)
     Settings.CreateSlider(category, keyOpacitySetting, keyOpacityOptions,
@@ -143,12 +160,11 @@ local function InitializeSettingsPanel()
         return container:GetData()
     end
 
-    local combatModeSetting = Settings.RegisterProxySetting(
-        category,
+    local combatModeSetting = register_proxy(
         "KEYUI_COMBAT_MODE",
         Settings.VarType.String,
         "When Combat Starts",
-        "close",
+        SETTINGS.combat_mode.default,
         function() return addon:GetCombatMode() end,
         function(value) addon:SetCombatMode(value) end
     )
@@ -176,12 +192,11 @@ local function InitializeSettingsPanel()
         return container:GetData()
     end
 
-    local fontFaceSetting = Settings.RegisterProxySetting(
-        category,
+    local fontFaceSetting = register_proxy(
         "KEYUI_FONT_FACE",
         Settings.VarType.String,
         "Font",
-        "Expressway",
+        SETTINGS.font_face.default,
         GetFontFace,
         SetFontFace
     )
@@ -197,17 +212,17 @@ local function InitializeSettingsPanel()
         addon:RefreshAllFonts()
     end
 
-    local fontSizeSetting = Settings.RegisterProxySetting(
-        category,
+    local fontSizeSetting = register_proxy(
         "KEYUI_FONT_SIZE",
         Settings.VarType.Number,
         "Font Size",
-        16,
+        SETTINGS.font_base_size.default,
         GetFontSize,
         SetFontSize
     )
 
-    local fontSizeOptions = Settings.CreateSliderOptions(10, 24, 1)
+    local fontSizeOptions = Settings.CreateSliderOptions(
+        SETTINGS.font_base_size.min, SETTINGS.font_base_size.max, 1)
     fontSizeOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right)
     Settings.CreateSlider(category, fontSizeSetting, fontSizeOptions, "Adjust the base font size for all KeyUI text")
 

@@ -1,24 +1,7 @@
 local _, addon = ...
 
--- Use centralized version detection from VersionCompat.lua
-local USE_ATLAS = addon.VERSION.USE_ATLAS
-
--- Save the position and scale of the controller
-function addon:save_controller_position()
-    if not addon.controller_frame then
-        return
-    end
-
-    local x, y = addon.controller_frame:GetCenter()
-    if not x or not y then
-        return
-    end
-
-    keyui_settings.controller_position = keyui_settings.controller_position or {}
-    keyui_settings.controller_position.x = x
-    keyui_settings.controller_position.y = y
-    keyui_settings.controller_position.scale = addon.controller_frame:GetScale()
-end
+-- Width of the controller frame, unless the picture of a controller family names its own.
+addon.CONTROLLER_FRAME_WIDTH = 950
 
 function addon:create_controller_frame()
     local controller_frame = CreateFrame("Frame", "keyui_controller_frame", UIParent, "BackdropTemplate")
@@ -30,7 +13,7 @@ function addon:create_controller_frame()
     end
 
     -- Set initial size and hide frame
-    controller_frame:SetWidth(950)
+    controller_frame:SetWidth(addon.CONTROLLER_FRAME_WIDTH)
     controller_frame:SetHeight(500)
     controller_frame:Hide()
 
@@ -69,160 +52,11 @@ function addon:create_controller_frame()
         height = controller_frame:GetHeight(),
     })
 
-    -- Helper function to toggle visibility of tab button textures
-    local function toggle_button_textures(button, showInactive)
-        -- Check if button has texture properties (only in Retail or custom buttons)
-        if not button.LeftActive then return end
-
-        if showInactive then
-            button.LeftActive:Hide()
-            button.MiddleActive:Hide()
-            button.RightActive:Hide()
-            button.Left:Show()
-            button.Middle:Show()
-            button.Right:Show()
-        else
-            button.LeftActive:Show()
-            button.MiddleActive:Show()
-            button.RightActive:Show()
-            button.Left:Hide()
-            button.Middle:Hide()
-            button.Right:Hide()
-            button.LeftHighlight:Hide()
-            button.MiddleHighlight:Hide()
-            button.RightHighlight:Hide()
-        end
-    end
-
-    -- Apply custom font to the tab buttons. Reuse the named font on a rebuild so the font
-    -- registry, keyed by object, keeps one entry for it however CreateFont treats a taken name.
-    local custom_font = _G["controller_tab_custom_font"] or CreateFont("controller_tab_custom_font")
-    custom_font:SetFont(addon:GetFont(), addon:GetFontSize(0.75), "OUTLINE")
-    addon:RegisterFontString(custom_font, 0.75, false, "OUTLINE")
-
-    -- Get controller Frame Level
-    local controller_level = addon.controller_frame:GetFrameLevel()
-
-    -- Create the close tab button
-    if USE_ATLAS then
-        controller_frame.close_button = CreateFrame("Button", nil, controller_frame, "PanelTopTabButtonTemplate")
-    else
-        controller_frame.close_button = addon:CreateTopTabButton(controller_frame)
-    end
-    controller_frame.close_button:SetPoint("BOTTOMRIGHT", controller_frame, "TOPRIGHT", -8, 0)
-    controller_frame.close_button:SetFrameLevel(controller_level - 1)
-
-    -- Set button text
-    controller_frame.close_button:SetText("Close")
-
-    -- Apply custom font to the controls button
-    controller_frame.close_button:SetNormalFontObject(custom_font)
-    controller_frame.close_button:SetHighlightFontObject(custom_font)
-    controller_frame.close_button:SetDisabledFontObject(custom_font)
-
-    local text = controller_frame.close_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("BOTTOM", controller_frame.close_button, "BOTTOM", 0, 4)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-
-    -- Set OnClick behavior for close button
-    controller_frame.close_button:SetScript("OnClick", function(s)
-        addon:discard_controller_changes()
-        if addon.controls_frame then
-            addon.controls_frame:Hide()
-        end
-        addon:SafeHideFrame(controller_frame)
-    end)
-
-    toggle_button_textures(controller_frame.close_button, true)
-
-    controller_frame.close_button:SetScript("OnEnter", function()
-        toggle_button_textures(controller_frame.close_button, false)
-    end)
-
-    controller_frame.close_button:SetScript("OnLeave", function()
-        toggle_button_textures(controller_frame.close_button, true)
-    end)
-
-    -- Create the settings tab button
-    if USE_ATLAS then
-        controller_frame.controls_button = CreateFrame("Button", nil, controller_frame, "PanelTopTabButtonTemplate")
-    else
-        controller_frame.controls_button = addon:CreateTopTabButton(controller_frame)
-    end
-    controller_frame.controls_button:SetPoint("BOTTOMRIGHT", controller_frame.close_button, "BOTTOMLEFT", -4, 0)
-    controller_frame.controls_button:SetFrameLevel(controller_level - 1)
-
-    -- Set button text
-    controller_frame.controls_button:SetText("Controls")
-
-    -- Apply custom font to the controls button
-    controller_frame.controls_button:SetNormalFontObject(custom_font)
-    controller_frame.controls_button:SetHighlightFontObject(custom_font)
-    controller_frame.controls_button:SetDisabledFontObject(custom_font)
-
-    text = controller_frame.controls_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("BOTTOM", controller_frame.controls_button, "BOTTOM", 0, 4)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-
-    -- Set OnClick behavior for controls button
-    controller_frame.controls_button:SetScript("OnClick", function()
-        addon:ToggleControlsFrame(controller_frame, "controller")
-    end)
-
-    toggle_button_textures(controller_frame.controls_button, true)
-
-    controller_frame.controls_button:SetScript("OnEnter", function()
-        toggle_button_textures(controller_frame.controls_button, false)
-    end)
-
-    controller_frame.controls_button:SetScript("OnLeave", function()
-        if addon.controls_frame and addon.controls_frame:IsVisible() then
-            return
-        end
-        toggle_button_textures(controller_frame.controls_button, true)
-    end)
-
-    -- Create the options tab button
-    if USE_ATLAS then
-        controller_frame.options_button = CreateFrame("Button", nil, controller_frame, "PanelTopTabButtonTemplate")
-    else
-        controller_frame.options_button = addon:CreateTopTabButton(controller_frame)
-    end
-    controller_frame.options_button:SetPoint("BOTTOMRIGHT", controller_frame.controls_button, "BOTTOMLEFT", -4, 0)
-    controller_frame.options_button:SetFrameLevel(controller_level - 1)
-
-    -- Set button text
-    controller_frame.options_button:SetText("Options")
-
-    -- Apply custom font to the options button
-    controller_frame.options_button:SetNormalFontObject(custom_font)
-    controller_frame.options_button:SetHighlightFontObject(custom_font)
-    controller_frame.options_button:SetDisabledFontObject(custom_font)
-
-    text = controller_frame.options_button:GetFontString()
-    text:ClearAllPoints()
-    text:SetPoint("BOTTOM", controller_frame.options_button, "BOTTOM", 0, 4)
-    text:SetTextColor(1, 1, 1) -- Set text color to white
-
-    -- Set OnClick behavior for options button
-    controller_frame.options_button:SetScript("OnClick", function()
-        addon:OpenSettings()
-    end)
-
-    toggle_button_textures(controller_frame.options_button, true)
-
-    controller_frame.options_button:SetScript("OnEnter", function()
-        toggle_button_textures(controller_frame.options_button, false)
-    end)
-
-    controller_frame.options_button:SetScript("OnLeave", function()
-        toggle_button_textures(controller_frame.options_button, true)
-    end)
+    -- Close, Controls and Options on top of the frame
+    addon:CreateDeviceTopTabs(controller_frame, "controller")
 
     -- Closing (discarding edits) and showing are handled by the hooks in
-    -- addon:get_controller_frame and on_frame_hide (Core.lua).
+    -- addon:GetDeviceFrame and on_frame_hide (Core.lua).
 
     -- Create toggle menu button (top-left)
     addon:CreateToggleMenuButton(controller_frame, "show_controller_background")
@@ -258,7 +92,6 @@ local CONTROLLER_ARTWORK = {
         height = 600,
         width = 920,
     },
-    -- "generic": coming soon
 }
 
 local CONTROLLER_MEDIA = "Interface\\AddOns\\KeyUI\\Media\\Frame\\Controller\\"
@@ -311,9 +144,9 @@ function addon:create_controller_image()
     end
 
     frame:SetHeight(artwork.height)
-    if artwork.width then
-        frame:SetWidth(artwork.width)
-    end
+    -- Every time: a picture without a width of its own (xbox, ds4) kept the 920 of a
+    -- ds5 or deck layout shown before it.
+    frame:SetWidth(artwork.width or addon.CONTROLLER_FRAME_WIDTH)
     frame.edit_frame:SetSize(frame:GetWidth(), frame:GetHeight())
 
     return controller_image
@@ -328,13 +161,6 @@ function addon:update_controller_image()
     addon:create_controller_image()
 end
 
-function addon:set_controller_system(system_type)
-    -- Set the controller system type
-    addon.controller_system = system_type
-    -- Update the controller image to match the new system type
-    addon:update_controller_image()
-end
-
 -- Takes the controller family (picture and key glyphs) from the layout in use. Call
 -- whenever layout_current_controller was replaced; nil for a layout that names none.
 function addon:SyncControllerSystem()
@@ -346,28 +172,19 @@ function addon:SyncControllerSystem()
     end
 end
 
--- Returns true once saved, false for a refused name, "pending" while the player is asked
--- whether to replace another custom layout (`force` skips that question).
-function addon:save_controller_layout(layout_name, force)
-    local name, pending = addon:CheckLayoutSaveName("controller", layout_name, force)
-    if not name then
-        return pending or false
-    end
-
-    print("KeyUI: Saved the new controller layout '" .. name .. "'.")
-
-    -- Initialize a new table for the saved layout
-    keyui_settings.layout_edited_controller[name] = {}
+-- The keys on screen as the rows of a layout, for addon:SaveDeviceLayout. The layout
+-- keeps the controller family it was made on.
+function addon:capture_controller_layout()
+    local rows = {}
 
     -- Get the center of the controller frame for relative X calculation
     local controller_center_x = addon.controller_frame:GetLeft() + (addon.controller_frame:GetWidth() / 2)
     local controller_bottom_y = addon.controller_frame:GetBottom()
 
-    -- Iterate through all controller buttons to save their data
     for _, button in ipairs(addon.keys_controller) do
         if button:IsVisible() then
             -- Save button properties: label, position, width, and height
-            keyui_settings.layout_edited_controller[name][#keyui_settings.layout_edited_controller[name] + 1] = {
+            rows[#rows + 1] = {
                 button.raw_key,                                                     -- Button name
                 floor(button:GetCenter() - controller_center_x + 0.5),              -- X position relative to CENTER
                 floor(button:GetBottom() - controller_bottom_y + 0.5),              -- Y position relative to BOTTOM
@@ -377,68 +194,9 @@ function addon:save_controller_layout(layout_name, force)
         end
     end
 
-    -- Set the layout_type for the saved layout
-    keyui_settings.layout_edited_controller[name].layout_type = addon.controller_system or "generic"
-
-    -- Clear the current layout and assign the new one
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[name] = keyui_settings.layout_edited_controller[name]
-    -- The same bookkeeping as selecting a layout; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_controller.currentboard = name
-
-    -- Remove Controller edited flag
-    addon.keys_controller_edited = false
-    if addon.controller_frame.edit_frame then
-        addon.controller_frame.edit_frame:Hide()
-    end
-
-    -- Refresh the keys and update the dropdown menu
-    addon:refresh_layouts()
-
-    if addon.controller_selector then
-        addon.controller_selector:SetDefaultText(name)
-    end
-    return true
+    rows.layout_type = addon.controller_system or "generic"
+    return rows
 end
-
--- Discards any changes made to the controller layout and resets the Control UI state
-function addon:discard_controller_changes()
-    -- Nothing moved while the device stayed locked and unedited, so the keys on screen
-    -- already match the saved layout. Rebuilding them anyway made every close button run
-    -- a full refresh_layouts right before hiding the frame.
-    local needs_rebuild = addon.controller_locked == false or addon.keys_controller_edited == true
-
-    if addon.keys_controller_edited == true then
-        -- Print message to the player
-        print("KeyUI: Changes discarded.")
-    end
-
-    -- Remove controller locked flag
-    addon.controller_locked = true
-    -- The key still under the pointer gets no OnLeave; stop it taking key input now.
-    addon:ReleaseKeyCapture()
-
-    -- Remove controller edited flag
-    addon.keys_controller_edited = false
-    if addon.controller_frame.edit_frame then
-        addon.controller_frame.edit_frame:Hide()
-    end
-
-    -- With the edit gone the question about it has nothing left to ask.
-    if not addon:GetEditedDevice() then
-        addon:HideEditResumePrompt()
-    end
-
-    if needs_rebuild then
-        addon:refresh_layouts()
-    end
-end
-
-local modifier_keys = {
-    LALT = true, RALT = true,
-    LCTRL = true, RCTRL = true,
-    LSHIFT = true, RSHIFT = true,
-}
 
 -- This function updates the controller layout by creating, positioning, and resizing button frames based on the current configuration.
 function addon:generate_controller_key_frames()
@@ -474,7 +232,6 @@ function addon:generate_controller_key_frames()
             -- Set the button position relative to the controller frame
             button:SetPoint("BOTTOM", addon.controller_frame, "BOTTOM", button_data[2], button_data[3])
             button.raw_key = button_data[1]
-            button.is_modifier = modifier_keys[button.raw_key] or false
 
             -- Determine the position of the short_key text based on the X-coordinate in button_data[2]
             button.short_key:ClearAllPoints()
@@ -500,200 +257,4 @@ function addon:generate_controller_key_frames()
 
     -- Click-through is applied once by the caller (refresh_layouts), not once per device.
     addon:ReleaseUnusedKeyButtons("controller", active_count, addon.keys_controller)
-end
-
--- Create a new button to the main controller image frame.
-function addon:create_controller_buttons(index)
-
-    -- Secure action button: allows combat clicks and drag/drop on action slots.
-    -- ActionButtonSpellFXTemplate adds spell cast/channel/empower animations (Mainline clients: Retail, Forever).
-    local name = "KeyUIButton_controller_" .. (index or 0)
-    local templates = addon.VERSION.isModern
-        and "SecureActionButtonTemplate, ActionButtonSpellFXTemplate"
-        or  "SecureActionButtonTemplate"
-    local controller_button = CreateFrame("CheckButton", name, addon.controller_frame, templates)
-
-    -- Add Background Texture
-    local background = controller_button:CreateTexture(nil, "BACKGROUND")
-    background:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\actionbutton_bg")
-    background:SetWidth(44)
-    background:SetHeight(44)
-    background:SetPoint("CENTER", controller_button, "CENTER", 0, 0)
-    controller_button.background = background
-
-    -- Add Border Texture
-    local border = controller_button:CreateTexture(nil, "OVERLAY")
-    addon:SetTexture(border, "UI-HUD-ActionBar-IconFrame",
-        "Interface\\AddOns\\KeyUI\\Media\\Atlas\\CombatAssistantSingleButton",
-        {0.707031, 0.886719, 0.248047, 0.291992})
-    border:SetAllPoints()
-    controller_button.border = border
-
-    controller_button:SetMovable(true)
-    controller_button:EnableMouse(true)
-    -- Keyboard, wheel and gamepad input only while hovered in edit mode; see
-    -- SetKeyCaptureEnabled.
-
-    -- Release-only clicks, and no action on right-click; see InitSecureClickAttributes.
-    -- Drag registration so dragging picks up the action instead of casting the spell.
-    addon:InitSecureClickAttributes(controller_button)
-    controller_button:RegisterForDrag("LeftButton", "RightButton")
-
-    -- controller Keybind text string on the top right of the button (e.g. a-c-s-1)
-    controller_button.short_key = controller_button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    controller_button.short_key:SetTextColor(1, 1, 1)
-    controller_button.short_key:SetScale(1.4)
-    -- controller_button.short_key:SetPoint("LEFT", controller_button, "RIGHT", 10, 0)
-    -- controller_button.short_key:SetJustifyH("RIGHT")
-    -- controller_button.short_key:SetJustifyV("TOP")
-    controller_button.short_key:Show()
-
-    -- Font string to display the interface action text (toggled by function addon:create_action_labels)
-    controller_button.readable_binding = controller_button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    controller_button.readable_binding:SetFont(addon:GetCondensedFont(), addon:GetFontSize(0.75), "OUTLINE")
-    addon:RegisterFontString(controller_button.readable_binding, 0.75, true, "OUTLINE")
-    controller_button.readable_binding:SetTextColor(1, 1, 1)
-    controller_button.readable_binding:SetHeight(25)
-    --controller_button.readable_binding:SetWidth(46)    -- will be calculated in addon:create_action_labels
-    controller_button.readable_binding:SetPoint("BOTTOM", controller_button, "BOTTOM", 1, 6)
-    controller_button.readable_binding:SetJustifyV("BOTTOM")
-    controller_button.readable_binding:SetText("")
-
-    -- Icon texture for the button.
-    controller_button.icon = controller_button:CreateTexture(nil, "ARTWORK")
-    --controller_button.icon:SetSize(44, 44)    -- Default size will be set in addon:generate_controller_key_frames
-    controller_button.icon:SetPoint("CENTER", controller_button, "CENTER", 0, 0)
-    controller_button.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-
-    -- Cooldown overlay
-    controller_button.cooldown = addon.CreateCooldownFrame(controller_button)
-    -- Stack / charge count
-    controller_button.count_text = addon.CreateCountText(controller_button)
-    -- Charge recharge cooldown (separate ring, no swipe)
-    controller_button.charge_cooldown = addon.CreateChargeCooldownFrame(controller_button)
-    -- Loss-of-Control cooldown (red swipe for stun/fear/etc.)
-    controller_button.loc_cooldown = addon.CreateLoCCooldownFrame(controller_button)
-    -- Auto-attack / auto-shot flash overlay
-    controller_button.flash_texture = addon.CreateFlashTexture(controller_button)
-    -- Equipped item border (green border when item is equipped)
-    controller_button.equipped_border = addon.CreateEquippedBorder(controller_button)
-    -- Pet auto-cast rotating dots overlay
-    controller_button.autocast_overlay = addon.CreateAutoCastOverlay(controller_button, name)
-
-    -- Highlight texture for the button.
-    controller_button.highlight = controller_button:CreateTexture(nil, "ARTWORK")
-    controller_button.highlight:SetSize(44, 44)
-    controller_button.highlight:SetPoint("CENTER", controller_button, "CENTER", 0, 0)
-    controller_button.highlight:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-    controller_button.highlight:Hide()
-
-    -- Keypress highlight border (brief glow when key is pressed)
-    controller_button.keypress_highlight = CreateFrame("Frame", nil, controller_button, "BackdropTemplate")
-    controller_button.keypress_highlight:SetPoint("TOPLEFT", controller_button, "TOPLEFT", -3, 3)
-    controller_button.keypress_highlight:SetPoint("BOTTOMRIGHT", controller_button, "BOTTOMRIGHT", 3, -3)
-    controller_button.keypress_highlight:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16 })
-    controller_button.keypress_highlight:SetBackdropBorderColor(1, 1, 1, 1)
-    controller_button.keypress_highlight:SetFrameLevel(controller_button:GetFrameLevel() + 5)
-    controller_button.keypress_highlight:Hide()
-
-    -- Edit mode: hover a key and press a key, turn the wheel or press a gamepad button
-    -- to rename it.
-    addon:InstallKeyEditHandlers(controller_button,
-        function() return addon.controller_locked == false end,
-        function() addon.keys_controller_edited = true end)
-
-    controller_button:SetScript("OnEnter", function(self)
-        addon.current_hovered_button = controller_button -- save the current hovered button to re-trigger tooltip
-        addon:button_mouse_over(controller_button)
-
-        -- Only in edit mode; see create_mouse_buttons for what the unconditional
-        -- switch-on did.
-        addon:SetKeyCaptureEnabled(controller_button, addon.controller_locked == false and not addon.is_moving)
-
-        addon:show_pushed_texture(self.active_slot)
-    end)
-
-    controller_button:SetScript("OnLeave", function()
-        addon.current_hovered_button = nil -- Clear the current hovered button
-        GameTooltip:Hide()
-        if addon.keyui_tooltip_frame then addon.keyui_tooltip_frame:Hide() end
-        addon:SetKeyCaptureEnabled(controller_button, false)
-
-        if addon.current_pushed_button then
-            addon.current_pushed_button:Hide()
-            addon.current_pushed_button = nil -- Clear the current pushed button
-        end
-    end)
-
-    -- Drag start: pick up action from slot (locked mode only, outside combat).
-    controller_button:SetScript("OnDragStart", function(self, mousebutton)
-        if addon.controller_locked ~= false and mousebutton == "LeftButton" then
-            addon:handle_action_drag(self)
-        end
-    end)
-
-    -- Receive drag: place action into slot (locked mode only, outside combat).
-    controller_button:SetScript("OnReceiveDrag", function(self)
-        if addon.controller_locked ~= false then
-            addon:handle_action_drag(self)
-        end
-    end)
-
-    controller_button:SetScript("OnMouseDown", function(self, button)
-        if button == "LeftButton" then
-            if addon.controller_locked == false then
-                addon:handle_drag_or_size(self, button)
-                addon.keys_controller_edited = true
-            end
-        elseif button ~= "RightButton" then
-            -- Right-click opens the context menu on release; see create_keyboard_buttons.
-            if addon.controller_locked == false then
-                addon:handle_key_down(self, button)
-                addon.keys_controller_edited = true
-            end
-        end
-    end)
-
-    controller_button:SetScript("OnMouseUp", function(self, button)
-        if button == "LeftButton" then
-            if addon.controller_locked == false then
-                addon:handle_release(self, button)
-            end
-        elseif button == "RightButton" then
-            addon.current_clicked_key = self    -- save the current clicked key
-            addon.current_slot = self.slot      -- save the current clicked slot
-            MenuUtil.CreateContextMenu(self, addon.context_menu_generator)
-        end
-    end)
-
-    return controller_button
-end
-
-function addon:generate_controller_layout(layout_name)
-    -- Validate layout_name
-    if not layout_name or layout_name == "" then
-        return
-    end
-
-    -- Discard controller Editor Changes
-    if addon.controller_locked == false or addon.keys_controller_edited == true then
-        addon:discard_controller_changes()
-    end
-
-    -- Check whether the layout exists
-    local layout = addon:ResolveLayoutByName(addon.default_controller_layouts,
-        keyui_settings.layout_edited_controller, keyui_settings.layout_current_controller, layout_name)
-    if not layout then
-        print("Error: controller layout " .. layout_name .. " not found.")
-        return
-    end
-
-    -- Update settings
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[layout_name] = layout
-    addon:SyncControllerSystem()
-    keyui_settings.key_bind_settings_controller.currentboard = layout_name
-
-    -- Reload layouts
-    --addon:refresh_layouts()
 end

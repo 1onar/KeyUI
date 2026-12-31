@@ -59,11 +59,15 @@ tools/update-api.sh resources        # refresh only _resources/ (e.g. after addi
 `update` prints which files in `Blizzard_APIDocumentationGenerated` changed (`~`), appeared (`+`)
 or disappeared (`-`) before it replaces a snapshot. Review that list for anything KeyUI calls,
 then update the table above. `check` exits 1 when an upstream interface version is missing from
-`## Interface` in `KeyUI.toc`.
+`## Interface` in `KeyUI.toc`, or when a client's build is newer than the one in the table
+above. It reads the `Build` column of that table (the row starting with `` `API/<flavor>` ``),
+so keep the rows in that shape.
 
 The **API Watch** workflow (`.github/workflows/api-watch.yml`) runs `check` every Monday and
-opens one issue per missing interface version. To track another client (a PTR,
-`classic_titan`, a Forever PTR after launch), add a line to `FLAVORS` in `tools/update-api.sh`.
+opens one issue per missing interface version, and one per client whose build moved on since
+the audit (a build can change the API under the same interface version). To track another
+client (a PTR, `classic_titan`, a Forever PTR after launch), add a line to `FLAVORS` in
+`tools/update-api.sh`.
 
 #### PTR preview (checked 2026-12-26)
 
@@ -99,16 +103,25 @@ All version detection is centralized in `VersionCompat.lua`. This module runs at
 addon.VERSION = {
     build = 120107,              -- Raw build number
     isRetail = true,             -- Build >= 100000
-    isForever = false,           -- Build 16000-17000 (WoW Forever)
+    isForever = false,           -- WOW_PROJECT_ID is WOW_PROJECT_CAMELOT, or Build 16000-17000
     isModern = true,             -- isRetail or isForever: the Mainline client family
     isClassic = false,           -- not isModern
-    isVanilla = false,           -- Build 11500-16000
-    isAnniversary = false,       -- Build 20500-30000
-    isMoP = false,               -- Build 50500-60000
+    isVanilla = false,           -- isClassic and Build 11500-16000
+    isAnniversary = false,       -- isClassic and Build 20500-30000
+    isMoP = false,               -- isClassic and Build 50500-60000
     USE_ATLAS = true,            -- Atlas API available (isModern)
     string = "Retail (Build 120107)"  -- Human-readable version
 }
 ```
+
+Forever is the game type `camelot` of the Mainline client. `Blizzard_ProjectConstants/Camelot/ProjectConstants.lua`
+is loaded only for that game type (`[AllowLoadGameType camelot]` in the TOC); it defines
+`WOW_PROJECT_CAMELOT = 18` and sets `WOW_PROJECT_ID` to it. On every other client, Retail
+included, `WOW_PROJECT_CAMELOT` is nil, so the test has to guard against `nil == nil`. The
+build window is the second way in and keeps Forever detected if the constants ever differ
+from the 1.60.1 source; the project id keeps it detected once the interface number leaves
+16000-17000. Neither has been checked in-game: `tools/harness/scenarios/client.lua` only
+pins the rule.
 
 ### How to Use in Code
 
@@ -130,11 +143,15 @@ goes on `isModern`.
 local USE_ATLAS = addon.VERSION.USE_ATLAS
 
 if USE_ATLAS then
-    texture:SetAtlas("Interface/Atlas/Name")
+    texture:SetAtlas("Minimal_SliderBar_Button_Left")   -- the name of an atlas entry, not a file
 else
-    texture:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\name")
+    texture:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\MinimalSliderBar")
+    texture:SetTexCoord(0.03125, 0.375, 0.320312, 0.46875)
 end
 ```
+
+`addon:SetTexture(texture, atlasName, filePath, texCoords)` (UIHelpers.lua) is this branch as
+one call.
 
 **Check for specific version:**
 ```lua
@@ -147,16 +164,27 @@ end
 
 ### Core.lua - API_COMPAT
 
-The `API_COMPAT` table in `Core.lua` detects available WoW APIs:
+The `API_COMPAT` table in `Core.lua` detects available WoW APIs. The files of `Core/` read
+it as `addon.api_compat`. It has 13 flags:
 
-```lua
-local API_COMPAT = {
-    has_modern_spellbook = (C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines ~= nil),
-    has_legacy_spell_api = (_G.GetSpellBookItemInfo ~= nil and _G.GetNumSpellTabs ~= nil),
-    has_assisted_combat = (C_AssistedCombat and C_AssistedCombat.IsAvailable ~= nil),
-    has_actionbar_getspell = (C_ActionBar and C_ActionBar.GetSpell ~= nil),
-}
-```
+| Flag | True when |
+|------|-----------|
+| `has_modern_spellbook` | `C_SpellBook.GetNumSpellBookSkillLines` exists (Retail, Forever) |
+| `has_legacy_spell_api` | the globals `GetSpellBookItemInfo` and `GetNumSpellTabs` exist (the Classic clients) |
+| `has_assisted_combat` | `C_AssistedCombat.IsAvailable` exists |
+| `has_actionbar_getspell` | `C_ActionBar.GetSpell` exists |
+| `has_modern_action_cooldown` | `C_ActionBar.GetActionCooldown` exists |
+| `has_modern_spell_cooldown` | `C_Spell.GetSpellCooldown` exists |
+| `has_modern_action_usable` | `C_ActionBar.IsUsableAction` exists |
+| `has_modern_action_in_range` | `C_ActionBar.IsActionInRange` exists |
+| `has_modern_display_count` | `C_ActionBar.GetActionDisplayCount` exists |
+| `has_modern_action_charges` | `C_ActionBar.GetActionCharges` exists |
+| `has_action_duration_objects` | `C_ActionBar.GetActionCooldownDuration` exists |
+| `has_spell_duration_objects` | `C_Spell.GetSpellCooldownDuration` exists |
+| `cooldowns_may_be_secret` | `C_Secrets.HasSecretRestrictions()` says so (Retail 12.x, Forever) |
+
+The `has_modern_*` and duration-object APIs exist on all five clients, so those flags do not
+tell Retail from Classic; `cooldowns_may_be_secret` does (see "Secret Values" below).
 
 ### API Differences by Version
 
@@ -169,7 +197,7 @@ local API_COMPAT = {
 | **Actionbar GetSpell** | `C_ActionBar.GetSpell(slot)` | `GetActionInfo(slot)` fallback | `API_COMPAT.has_actionbar_getspell` |
 | **Assisted Combat Action** | `C_ActionBar.IsAssistedCombatAction(slot)` | Availability depends on runtime APIs | Runtime guard (`C_AssistedCombat.IsAvailable()` + `C_ActionBar` checks) |
 | **PutActionInSlot** | `C_ActionBar.PutActionInSlot(slot)` | N/A | Runtime guard (`C_ActionBar.PutActionInSlot`) |
-| **Addon Check** | `C_AddOns.IsAddOnLoaded(name)` | `IsAddOnLoaded(name)` | Both versions |
+| **Addon Check** | `C_AddOns.IsAddOnLoaded(name)` | `C_AddOns.IsAddOnLoaded(name)` (the bare `IsAddOnLoaded` is gone on all five clients) | `addon.compat.is_addon_loaded(name)` |
 
 ### Feature Audit from Local API Dumps
 
@@ -273,7 +301,7 @@ the next expansion". The same holds for `IsSpellKnown` on the Classic clients
 The CVar defaults to on and is not saved, so today the forwarders are normally there -- but
 KeyUI must not depend on them: without `HasAction`/`GetActionTexture` every key is empty.
 `Core.lua` and `Frames/ActionButton.lua` therefore bind file-local names to the `C_ActionBar`
-functions (all present in the five `GlobalAPI.lua` dumps), keeping the global only as a
+functions (the files of `Core/` take them from `Core.lua` through `addon.internal`) (all present in the five `GlobalAPI.lua` dumps), keeping the global only as a
 fallback, and the Classic spell menu calls `IsSpellInSpellBook` directly. The headless
 harness runs without the forwarders by default (`KEYUI_DEPRECATION_FALLBACKS=1` adds them).
 To find other dependencies of this kind, look for globals that are defined only under
@@ -354,7 +382,7 @@ the normal target. `MouseoverCast.lua` makes such keys behave as on a bar:
   differs from the overrides already set, so the `UPDATE_BINDINGS` its own writes cause ends
   quietly. Overrides and attributes are protected: in a fight a pass waits for
   `PLAYER_REGEN_ENABLED`, and the overrides already set keep working meanwhile.
-- `lookup_binding` (Core.lua) reads `CLICK KeyUISpellCast:<spell>` as `Spell <spell>`, so the
+- `lookup_binding` (Core/Bindings.lua) reads `CLICK KeyUISpellCast:<spell>` as `Spell <spell>`, so the
   key's icon, label, tooltip and report stay those of the spell. A binding changed in a fight
   shows the old spell until the fight ends, which is what the key casts until then.
 - `/keyui report` shows `mouseover=<on|off> routed=<keys>` (` pending` while a pass waits).
@@ -407,7 +435,7 @@ profile has been normalised, and so given a `combat_mode`, before the migration 
 KeyUI from before the combat modes writes the old key again, so going back to it and
 forward once more ends on Close or Stay open, whatever was chosen in between.)
 
-`"hide"` is built on `addon:Suspend()` / `addon:Resume()` (Core.lua, "Suspend and
+`"hide"` is built on `addon:Suspend()` / `addon:Resume()` (Core/Combat.lua, "Suspend and
 resume"), called at the start and the end of a fight. Suspended is a third state next to
 open and closed:
 
@@ -423,7 +451,7 @@ open and closed:
   devices (not the `show_*` settings) and runs what opening runs (`addon:RefreshAfterOpen`).
 - The minimap button during the fight, or switching the mode to Close, sets
   `suspension.held`, and nothing comes back by itself. Opening KeyUI by hand always resumes.
-- An edit that was going on is asked about (`addon:ShowEditResumePrompt`, Frames/Controls.lua):
+- An edit that was going on is asked about (`addon:ShowEditResumePrompt`, Frames/LayoutEdit.lua):
   "Resume Editing" or "Discard". It is KeyUI's own frame, not a `StaticPopup`: the client
   calls a popup's `OnCancel` for ESC, a timeout and another popup taking its place, so a
   discard could happen without a click. Until the answer the keys take no key input and
@@ -446,9 +474,20 @@ modifiers, paging, bonus bar, slot and binding changes, late icons, Bartender pa
 combat (staying open, closing, hiding and coming back), reopening, `/keyui report`. After each step every visible
 bound key is compared with what the game state says it should show and what a click should
 use. Lua errors and calls the client would block in combat count as failures. It runs on all
-five client flavors in `pr-check.yml`.
+five client flavors in `pr-check.yml` and, as the last gate before an upload, in `release.yml`.
 
-- `tools/harness/check.sh` -- check the working tree (exit 1 on any problem)
+After the session come the scenarios in `tools/harness/scenarios/`, each on a fresh copy of the
+addon with a login of its own (`scenario.lua`): first start, slash commands, imports, the kinds
+of binding, input and edit mode, menus, layouts, saved positions, the Controls window, Options,
+the minimap button and the overlays (cooldowns, charges, counts, range, Assisted Combat). A new
+check goes into a scenario; the session stays as it is, because `diff` replays it.
+
+- `tools/harness/check.sh` -- check the working tree (exit 1 on any problem). Before the
+  session it compares `KeyUI.toc` with the Lua files (a file the TOC does not name never
+  loads) and looks for undefined globals (`tools/globals-check.lua`, the luacheck rule
+  without luacheck)
+- `tools/harness/check.sh cover [file]` -- how many lines of each addon file the session and
+  the scenarios run; with a file, the lines of it that never ran
 - `tools/harness/check.sh diff [ref]` -- what each step shows in `ref` (default: latest
   release tag) versus the working tree, for reviewing behaviour changes before a release.
   Both sides run the harness of `ref`, so the session is the same and only the addon code
@@ -493,8 +532,12 @@ picks menu entries after Shift was let go, follows a proc and an equipped item t
 modifier change, reopening and Action Bar Mode, imports and copies controller layouts, and
 imports a profile with other positions, minimap button, ESC setting and key style. The stand-in runs timers at once, so the length of the
 delay is not covered. It
-does not model rendering, real API return values beyond what the
-session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
+does not model rendering or real API return values beyond what the
+session sets up. Secret values are modelled for the five APIs named above: on Retail and
+Forever the timings and the display count are secret while `H.state.combat` is set, every
+operation on one raises, `SetCooldown` refuses them and `SetText` and duration objects take
+them. Two things plain Lua cannot refuse stay unchecked: a test for truth (`if secret then`)
+and `==` against a plain value. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
 steps, not that the client agrees -- testers' `/keyui report` stays the final word.
 
@@ -517,7 +560,7 @@ Mixins, LuaEnum, GlobalStrings) and from top-level assignments in the UI source,
 ones KeyUI uses. It prints the names that some client lacks (today only the Classic spell
 globals, all behind `API_COMPAT`) and those no client defines, which stay luacheck errors.
 Names defined only by the `Blizzard_Deprecated*` forwarders go into a separate `deprecated`
-list that `.luacheckrc` allows in `Core.lua` and `Frames/ActionButton.lua` only, where they
+list that `.luacheckrc` allows in `Core.lua`, `Core/Overlays.lua` and `Frames/ActionButton.lua` only, where they
 are fallbacks behind `C_ActionBar` (see "Deprecated names" above). Action buttons
 (`ActionButton1`, `MultiBar5Button1`, ...) are created from name prefixes in Lua, so no
 resource lists them; `.luacheckrc` builds them for `Mappings.lua`.
@@ -528,20 +571,28 @@ would hide undefined globals in the addon.
 
 ### Example: Spellbook Loading
 
+`addon:load_spellbook` (Core/ContextMenu.lua), shortened:
+
 ```lua
 if API_COMPAT.has_modern_spellbook then
-    -- RETAIL: Modern API
+    -- Retail, Forever: C_SpellBook
     for i = 1, C_SpellBook.GetNumSpellBookSkillLines() do
-        local skillLineInfo = C_SpellBook.GetSpellBookItemInfo(i, Enum.SpellBookSpellBank.Player)
-        local spellName = skillLineInfo.name
-        local spellID = skillLineInfo.actionID
+        local skillLineInfo = C_SpellBook.GetSpellBookSkillLineInfo(i)
+        local offset, numSlots = skillLineInfo.itemIndexOffset, skillLineInfo.numSpellBookItems
+        for j = offset + 1, offset + numSlots do
+            local info = C_SpellBook.GetSpellBookItemInfo(j, Enum.SpellBookSpellBank.Player)
+            -- info.name, info.spellID, info.subName (the rank), info.isPassive
+        end
     end
 elseif API_COMPAT.has_legacy_spell_api then
-    -- CLASSIC: Legacy API
-    for i = 1, GetNumSpellTabs() do
-        local name, texture, offset, numSpells = GetSpellTabInfo(i)
-        for j = offset + 1, offset + numSpells do
-            local spellName, _, spellID = GetSpellBookItemInfo(j, BOOKTYPE_SPELL)
+    -- MoP, Anniversary, Classic Era: the spellbook globals
+    for tabIndex = 1, GetNumSpellTabs() do
+        local name, _, offset, numSlots, _, offSpecID = GetSpellTabInfo(tabIndex)
+        -- off-spec tabs are skipped (offSpecID is 0 on a normal tab on Anniversary, not nil)
+        for slotIndex = offset + 1, offset + numSlots do
+            local spellType, spellID = GetSpellBookItemInfo(slotIndex, "spell")
+            -- "SPELL" and "FUTURESPELL" only; the name from GetSpellInfo(spellID), the rank
+            -- from the second return of GetSpellBookItemName(slotIndex, "spell")
         end
     end
 end
@@ -552,11 +603,13 @@ end
 ### Retail vs Classic Textures
 
 **Retail and Forever (`USE_ATLAS`, i.e. `isModern`):**
-- Uses `SetAtlas(atlasName)` with Blizzard's internal atlas system
-- Example: `texture:SetAtlas("Interface/TutorialFrame/UIFrameTutorialGlow")`
+- Uses `SetAtlas(atlasName)` with the name of an entry in Blizzard's atlases
+- Example: `texture:SetAtlas("Minimal_SliderBar_Button_Left")`
+- Where KeyUI cuts the pieces itself (the glow border), `SetTexture` with Blizzard's own file:
+  `texture:SetTexture("Interface/TutorialFrame/UIFrameTutorialGlow")`
 
 **Classic (Classic Era, Anniversary, MoP):**
-- Uses `SetTexture(filePath)` with extracted BLP files
+- Uses `SetTexture(filePath)` with extracted BLP files, plus `SetTexCoord` for the piece
 - Example: `texture:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\uiframetutorialglow")`
 
 ### Texture Files in Media/Atlas/
@@ -565,15 +618,18 @@ These files are **extracted from Retail** and bundled for Classic compatibility:
 
 | File | Size | Purpose |
 |------|------|---------|
-| `combatassistantsinglebutton.blp` | 8.1MB | Action bar button styling |
-| `newplayerexperienceparts.blp` | 2.1MB | Tutorial pointer arrows |
-| `dropdown.blp` | 66KB | Button dropdown styling |
-| `128redbutton.blp` | 4.1MB | Exit, arrow, and menu button states |
-| `redbutton2x.blp` | 130KB | Close button states |
-| `uiframetabs.blp` | 66KB | Tab button textures |
-| `uiframetutorialglow.blp` | 5.2KB | Glow border effects |
-| `uiframetutorialglowvertical.blp` | 2.2KB | Vertical glow effects |
-| `minimalsliderbar.blp` | 5.2KB | Slider controls |
+| `combatassistantsinglebutton.blp` | 8.4 MB | Action bar button styling |
+| `128redbutton.blp` | 4.2 MB | Exit, arrow, and menu button states |
+| `newplayerexperienceparts.blp` | 2.1 MB | Tutorial pointer arrows |
+| `redbutton2x.blp` | 132 KB | Close button states |
+| `dropdown.blp` | 67 KB | Button dropdown styling |
+| `uiframetabs.blp` | 67 KB | Tab button textures |
+| `editmodeui.blp` | 34 KB | The arrows in "Expand options" / "Collapse options" of the Controls window |
+| `uiframetutorialglow.blp` | 5 KB | Glow border effects |
+| `minimalsliderbar.blp` | 5 KB | Slider controls |
+| `uiframetutorialglowvertical.blp` | 2 KB | Vertical glow effects |
+
+Ten files, 15.0 MB; the first three are 14.7 MB of that.
 
 ### Example: Conditional Texture Loading
 
@@ -631,64 +687,53 @@ end
 
 KeyUI provides custom fallback implementations for Classic:
 
-- `addon:CreateTabButton(parent)` - Standard horizontal tabs
-- `addon:CreateTopTabButton(parent)` - Vertical/top-anchored tabs (75% height, flipped TexCoords)
+- `addon:CreateTabButton(parent)` - Standard horizontal tabs (the Controls window)
+- `addon:CreateTopTabButton(parent)` - Top-anchored tabs (75% height, flipped TexCoords);
+  both come from one builder, `create_tab_button(parent, top)`
+- `addon:SetTabButtonActive(button, active)` - the lit or the resting look of a tab, for
+  Blizzard's templates and KeyUI's own tabs alike
+- `addon:CreateDeviceTopTabs(frame, device)` - Close, Controls and Options on top of the
+  keyboard and the controller frame
 - `addon:CreateCloseButton(parent)` - Close button with 4 states
 - `addon:CreateExitButton(parent)` - Exit button using 128redbutton atlas
-- `addon:CreateArrowDownButton(parent)` - Arrow-down menu button using 128redbutton atlas
-- `addon:create_glow_border(frame)` - Tutorial glow border effect
+- `addon:CreateArrowUpButton(parent)` - Arrow menu button using 128redbutton atlas
+- `addon:create_glow_border(frame)` / `addon:CreateGlowFrame(parent, options)` - Tutorial
+  glow border effect, and a frame that wears it
 - `addon:CreateStyledButton(parent, options)` - Styled dropdown-style buttons
+- `addon:SetTexture(texture, atlasName, filePath, texCoords)` - an atlas entry on the
+  Mainline client, the bundled file and its coordinates elsewhere
 
 ## Testing Checklist
 
-Before releasing, test on **all 5 WoW versions**:
+`tools/harness/check.sh` runs on all five clients and covers what used to be ticked off here
+by hand: the addon loads without Lua errors, only templates the client has are created, the
+spellbook is read through the API the client has, bindings resolve to the right slots (bars
+1-8 on the Mainline client), nothing protected is called in combat, cooldowns and charges
+take secret values, and the Assisted Combat mark shows where the client has the feature.
 
-### Retail (Build 120107, `API/retail`)
-- [ ] Addon loads without Lua errors
-- [ ] Atlas textures load correctly (no custom BLP files used)
-- [ ] `C_SpellBook` API functions correctly
-- [ ] Assisted Combat feature appears (if enabled in settings)
-- [ ] Tab buttons use `PanelTabButtonTemplate`
-- [ ] Tutorial arrows use `Tutorial_Pointer*` templates
-- [ ] Settings panel appears in Interface options
+The harness draws nothing and its API returns are made up. Before a release, in the game:
 
-### Forever (Build 16001, `API/forever`)
-- [ ] Addon loads without Lua errors and is not listed as out of date
-- [ ] Atlas textures load correctly (no custom BLP files used)
-- [ ] Spellbook loads through `C_SpellBook` (`has_modern_spellbook`), no legacy spell API calls
-- [ ] Tab buttons use `PanelTabButtonTemplate`, tutorial arrows use `Tutorial_Pointer*`
-- [ ] Action buttons show cast animations (`ActionButtonSpellFXTemplate`)
-- [ ] Cooldowns and charges render in combat without secret-value errors
-- [ ] Changing an action in combat prints "Action changes are blocked during combat." once
-- [ ] Keybinds on action bars 1-8 (`MultiBar5-7` included) resolve to the right slots
+**Retail and Forever**
+- [ ] The addon is not listed as out of date
+- [ ] Tabs, close buttons, slider arrows and the tutorial arrows are drawn (atlas entries and
+      `Tutorial_Pointer*`, no bundled BLP file)
+- [ ] KeyUI appears in the game's Options under AddOns
+- [ ] Cooldowns and charges run on the keys during a fight, with no secret-value error
+- [ ] Cast animations play on the keys (`ActionButtonSpellFXTemplate`)
 
-### Anniversary (Build 20506, `API/anniversary`)
-- [ ] Addon loads without Lua errors
-- [ ] Custom BLP textures from `Media/Atlas/` load correctly
-- [ ] Legacy spell API (`GetSpellTabInfo`, `GetSpellBookItemInfo`) works
-- [ ] Assisted Combat appears only when `C_AssistedCombat.IsAvailable()` returns true; otherwise the entry/indicator stays hidden without errors
-- [ ] Custom tab buttons (`CreateTabButton`) render correctly
-- [ ] Custom tutorial arrows with manual textures work
-- [ ] All frames render with correct textures
-
-### MoP Classic (Build 50504, `API/mists`)
-- [ ] Addon loads without Lua errors
-- [ ] Custom BLP textures load correctly
-- [ ] Legacy spell API works
-- [ ] Keybind visualization works
-- [ ] All UI elements render correctly
-
-### Classic Era (Build 11509, `API/classic_era`)
-- [ ] Addon loads without Lua errors
-- [ ] Custom BLP textures load correctly
-- [ ] Legacy spell API works
-- [ ] All frames render correctly
-- [ ] No Atlas-dependent code executes
+**MoP Classic, Anniversary and Classic Era**
+- [ ] Tabs, close buttons, slider arrows, the glow border and the tutorial arrows are drawn
+      from `Media/Atlas/` (no green or missing texture)
+- [ ] The spell list of the right-click menu matches the spellbook, with ranks where a spell
+      has several
+- [ ] Controller keys show glyphs on MoP Classic and text labels on Anniversary and Classic Era
+- [ ] Anniversary: the Assisted Combat entry stays away without an error while
+      `C_AssistedCombat.IsAvailable()` is false
 
 ### Addon Integration Regression Tests
 
-Frame names and binding formats are hard-coded in `Core.lua` (the `binding_handlers`
-table), so they need re-checking after every major patch. Last verified 2026-09-22 against:
+Frame names and binding formats are hard-coded in `Core/Bindings.lua` (the
+`addon_pattern_registry` table), so they need re-checking after every major patch. Last verified 2026-09-22 against:
 
 | Addon | Source checked | Pattern still valid |
 |---|---|---|
@@ -810,6 +855,48 @@ Set a key to a spell through KeyUI's right-click menu on a key that has no actio
 -- Test: Change settings and verify persistence
 ```
 
+## Where the Code Lives
+
+`KeyUI.toc` gives the load order; a file the TOC does not name never loads (the harness
+checks that).
+
+| File | What is in it |
+|------|---------------|
+| `Variables.lua` | Defaults, fonts, and the three tables everything else reads: `addon.SETTINGS` (kind, default, range or allowed values of every setting), `addon.DEVICES` / `addon.DEVICE_ORDER` (what differs between keyboard, mouse and controller by name) and `addon.internal` |
+| `Validation.lua` | `NormalizeSettingTypes` (applies `addon.SETTINGS`), layout and profile validation, repair of saved layouts |
+| `VersionCompat.lua`, `Mappings.lua`, `UIHelpers.lua` | `addon.VERSION`; key names and glyphs; buttons, tabs, glow, saving and placing device frames |
+| `Layouts/*.lua` | The built-in layouts of each device, the order the layout menu lists them in and the names they go by there |
+| `Frames/ActionButton.lua` | A key: `addon:CreateKeyButton(device, index)`, its secure attributes, charges, flash, procs, auto-cast |
+| `Frames/Keyboard.lua`, `Mouse.lua`, `Controller.lua`, `Selection.lua` | The device frames, and reading the keys on screen as a layout |
+| `Frames/Controls.lua` | The Controls window, built from parts (`build_size_row`, `build_option_checkboxes`, ...); its checkboxes are tables |
+| `Frames/LayoutEdit.lua` | `addon:BeginLayoutEdit(device)`, the Edit Layout and name dialogs, the question about an edit a fight interrupted |
+| `Frames/LayoutSelector.lua` | The layout menu (one builder for the three devices), deleting a custom layout |
+| `Core.lua` | Libraries, `API_COMPAT`, `addon.compat`, the key pool, the minimap button, opening and closing, `addon:GetDeviceFrame(device)` |
+| `Core/Combat.lua` | What is put off or refused in a fight, frame drags, hiding for a fight and coming back |
+| `Core/FrameChrome.lua` | Click-through, backgrounds, ESC, the buttons on top, the arrow menu, key style and opacity, combat mode |
+| `Core/DeviceLayout.lua` | `SetCurrentLayout`, `SelectLayout`, `UseLayoutByName`, `SaveDeviceLayout`, `DiscardLayoutChanges`, `IsEditingLayout` |
+| `Core/Profile.lua` | Serialising, export and import of profiles and layouts, rename, copy, full reset, their popups |
+| `Core/Bindings.lua` | From a binding to what a key shows: patterns, action slots, bar addons, pet bar, forms, spells, macros, Clique |
+| `Core/Overlays.lua`, `Core/Keys.lua` | Cooldown, usable tint, count, range, Assisted Combat mark; tooltip, icon, key text and the refresh passes |
+| `Core/Input.lua`, `Core/ContextMenu.lua` | Pressed keys, modifiers, edit-mode input, drags; the spellbook cache and the right-click menu |
+| `Core/Events.lua`, `Core/Diagnostics.lua` | Pending updates and the event handler; performance overlay, `/keyui report`, slash commands |
+| `MouseoverCast.lua`, `Settings.lua`, `Frames/Tutorial.lua` | Mouseover Cast bindings; the Options panel; the first-start hints |
+
+Conventions that keep the three devices from growing apart again:
+
+- A function that works on a device takes `device` (`"keyboard"`, `"mouse"`, `"controller"`)
+  and looks names up in `addon.DEVICES[device]`. There is no `keyboard_*` / `mouse_*` /
+  `controller_*` triplet of functions any more. The names 4.7 had
+  (`select_keyboard_layout`, `discard_mouse_changes`, ...) exist only in
+  `tools/harness/old_names.lua`, which `check.sh diff` loads so that the session of an
+  older release still runs against the working tree.
+- A pass over all keys goes through `addon:ForEachKey(fn, on_screen_only, ...)`.
+  `SyncSecureAttributes` and the full reset keep their own loops on purpose.
+- A new setting gets one entry in `addon.SETTINGS`; type repair, defaults and the reset
+  follow from it.
+- A local of one `Core` file that another needs goes through `addon.internal`: the owner
+  sets `internal.<name>` at its end, a later file reads it at its top.
+
 ## Adding New Features
 
 ### Checklist for New Code
@@ -829,8 +916,8 @@ When adding new features, consider version compatibility:
    - If using Atlas textures, bundle extracted BLP files in `Media/Atlas/`
 
 4. **Test on all versions**
-   - Use the testing checklist above
-   - Verify both Retail and Classic code paths execute correctly
+   - `tools/harness/check.sh` and `luacheck .` first; a new check goes into a scenario
+   - Then the testing checklist above for what only the client can show
 
 ### Example: Adding a New UI Element
 
@@ -890,7 +977,8 @@ Users downloading from CurseForge/Wago will automatically receive the correct ve
 - Runtime version detection via `addon.VERSION`
 - API compatibility layer via `API_COMPAT`
 - Custom fallback implementations for Classic
-- Total size: ~21MB (11MB textures + 10MB code)
+- Total size: about 25 MB, nearly all of it `Media/` (24.7 MB, 15.0 MB of that in the atlas
+  files above); the Lua code is under 1 MB
 
 ### Why All-in-One?
 
@@ -911,7 +999,7 @@ Users downloading from CurseForge/Wago will automatically receive the correct ve
 
 **Textures not loading on Classic**
 - Cause: Missing BLP files in `Media/Atlas/`
-- Fix: Ensure all 8 texture files are committed to git and included in package
+- Fix: Ensure all ten texture files are committed to git and included in package
 
 **Lua error on Retail with "SetTexture"**
 - Cause: Wrong texture path (Classic path used on Retail)
@@ -931,5 +1019,5 @@ Users downloading from CurseForge/Wago will automatically receive the correct ve
 ---
 
 **Maintained by:** KeyUI Development Team
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-31
 **Supported Versions:** Retail 12.1.7 + 12.1.5, Forever 1.60.1, MoP 5.5.4, Anniversary 2.5.6, Classic Era 1.15.9

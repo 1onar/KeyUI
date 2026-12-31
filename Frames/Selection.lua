@@ -92,6 +92,9 @@ function addon:create_selection_frame()
         end
     end)
 
+    selection_frame.load_button = load_button
+    selection_frame.cancel_button = cancel_button
+
     -- Scripts for button functionality
     load_button:SetScript("OnClick", function()
         addon.selection_frame:Hide()
@@ -167,10 +170,12 @@ function addon:create_selection_frame()
         end)
 
         selection_backdrop_frame:SetScript("OnLeave", function(self)
-            self:SetWidth(frame_width)  -- Reset width
-            self:SetHeight(frame_height) -- Reset height
-            border_frame:SetWidth(frame_width - 4)  -- Reset width
-            border_frame:SetHeight(frame_height) -- Reset height
+            -- Back to the sizes they were built with. The two widths used to be swapped
+            -- here, so after the first hover the tiles touched and the border sat inside.
+            self:SetWidth(frame_width - 4)
+            self:SetHeight(frame_height)
+            border_frame:SetWidth(frame_width)
+            border_frame:SetHeight(frame_height)
         end)
 
         selection_backdrop_frame:SetScript("OnShow", function()
@@ -183,6 +188,11 @@ function addon:create_selection_frame()
 
         -- Set the frame level of the child frame to be higher than the selection frame but lower than the border frame
         selection_backdrop_frame:SetFrameLevel(parent:GetFrameLevel() + 1)
+
+        -- By device setting, for the headless harness (tools/harness).
+        parent.tiles = parent.tiles or {}
+        parent.tiles[settings_key] = selection_backdrop_frame
+        selection_backdrop_frame.border_frame = border_frame
 
         return selection_backdrop_frame
     end

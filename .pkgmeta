@@ -3,8 +3,6 @@ package-as: KeyUI
 ignore:
   - .git
   - .github
-  - tests
-  - README.md
   - LICENSE
   # Developer-only files; gitignored paths (API/, Addons/) are dropped by the
   # packager automatically, these are tracked and would otherwise ship.

@@ -234,222 +234,204 @@ function addon:CreateStyledButton(parent, options)
     button._styledNormalTextures = { left, middle, right }
     button._styledHoverTextures = { hoverLeft, hoverMiddle, hoverRight }
 
-    function button:SetStyledText(newText)
-        newText = newText or ""
-        if button._styledText then
-            button._styledText:SetText(newText)
-        end
-        if button._styledHighlightText then
-            button._styledHighlightText:SetText(newText)
-        end
-    end
-
     button:HookScript("OnEnable", applyDisabledState)
     button:HookScript("OnDisable", applyDisabledState)
     applyDisabledState(button)
 
-    if type(options.onClick) == "function" then
-        button:SetScript("OnClick", options.onClick)
+    return button
+end
+
+-- The pieces of a tab in Media/Atlas/UIFrameTabs, named after the atlas entries they stand
+-- in for: width (none for a piece that is stretched), height, and the texture coordinates
+-- left, right, top, bottom.
+local TAB_PIECES = {
+    left = { 35, 36, 0.015625, 0.5625, 0.816406, 0.957031 },            -- uiframe-tab-left
+    right = { 37, 36, 0.015625, 0.59375, 0.667969, 0.808594 },          -- uiframe-tab-right
+    middle = { nil, 36, 0, 0.015625, 0.175781, 0.316406 },              -- _uiframe-tab-center
+    left_active = { 35, 42, 0.015625, 0.5625, 0.496094, 0.660156 },     -- uiframe-activetab-left
+    right_active = { 37, 42, 0.015625, 0.59375, 0.324219, 0.488281 },   -- uiframe-activetab-right
+    middle_active = { nil, 42, 0, 0.015625, 0.00390625, 0.167969 },     -- _uiframe-activetab-center
+}
+
+-- A tab as Blizzard's PanelTabButtonTemplate draws it, for the clients without its atlas
+-- (Mists, Anniversary, Classic Era). With `top` it is a top tab as PanelTopTabButtonMixin
+-- makes one: anchored at its bottom edge, upside down, at 75% of the height.
+local function create_tab_button(parent, top)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(115, 32)
+
+    local edge = top and "BOTTOM" or "TOP"
+    local height_scale = top and 0.75 or 1
+
+    local function piece(layer, spec)
+        local texture = button:CreateTexture(nil, layer)
+        texture:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
+        if spec[1] then
+            texture:SetSize(spec[1], spec[2] * height_scale)
+        else
+            texture:SetHeight(spec[2] * height_scale)
+        end
+        if top then
+            texture:SetTexCoord(spec[3], spec[4], spec[6], spec[5])
+        else
+            texture:SetTexCoord(spec[3], spec[4], spec[5], spec[6])
+        end
+        return texture
     end
 
+    -- One look of the tab: a left and a right piece, the middle stretched between them.
+    local function look(left_spec, right_spec, middle_spec, left_x, right_x)
+        local left = piece("BACKGROUND", left_spec)
+        left:SetPoint(edge .. "LEFT", button, edge .. "LEFT", left_x, 0)
+        local right = piece("BACKGROUND", right_spec)
+        right:SetPoint(edge .. "RIGHT", button, edge .. "RIGHT", right_x, 0)
+        local middle = piece("BACKGROUND", middle_spec)
+        middle:SetPoint(edge .. "LEFT", left, edge .. "RIGHT")
+        middle:SetPoint(edge .. "RIGHT", right, edge .. "LEFT")
+        return left, right, middle
+    end
+
+    -- Resting, and selected (see addon:SetTabButtonActive)
+    button.Left, button.Right, button.Middle = look(TAB_PIECES.left, TAB_PIECES.right, TAB_PIECES.middle, -3, 7)
+    button.LeftActive, button.RightActive, button.MiddleActive =
+        look(TAB_PIECES.left_active, TAB_PIECES.right_active, TAB_PIECES.middle_active, -1, 8)
+    button.LeftActive:Hide()
+    button.RightActive:Hide()
+    button.MiddleActive:Hide()
+
+    -- The glow under the pointer lies on the resting look.
+    local function glow(spec)
+        local texture = piece("HIGHLIGHT", spec)
+        texture:SetBlendMode("ADD")
+        texture:SetAlpha(0.4)
+        return texture
+    end
+    button.LeftHighlight = glow(TAB_PIECES.left)
+    button.LeftHighlight:SetPoint(edge .. "LEFT", button.Left, edge .. "LEFT")
+    button.RightHighlight = glow(TAB_PIECES.right)
+    button.RightHighlight:SetPoint(edge .. "RIGHT", button.Right, edge .. "RIGHT")
+    button.MiddleHighlight = glow(TAB_PIECES.middle)
+    button.MiddleHighlight:SetPoint(edge .. "LEFT", button.Middle, edge .. "LEFT")
+    button.MiddleHighlight:SetPoint(edge .. "RIGHT", button.Middle, edge .. "RIGHT")
+
+    -- Text
+    button:SetNormalFontObject("GameFontNormalSmall")
+    button:SetHighlightFontObject("GameFontHighlightSmall")
+    button:SetDisabledFontObject("GameFontDisableSmall")
+
     return button
 end
 
--- Creates tab buttons with Anniversary compatibility
--- Matches Blizzard's PanelTabButtonTemplate structure
+-- A tab of the Controls window.
 function addon:CreateTabButton(parent)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(115, 32)
-
-    -- Inactive state: Left piece (matches uiframe-tab-left)
-    local left = button:CreateTexture(nil, "BACKGROUND")
-    left:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    left:SetSize(35, 36)
-    left:SetPoint("TOPLEFT", button, "TOPLEFT", -3, 0)
-    left:SetTexCoord(0.015625, 0.5625, 0.816406, 0.957031)
-    button.Left = left
-
-    -- Inactive state: Right piece (matches uiframe-tab-right)
-    local right = button:CreateTexture(nil, "BACKGROUND")
-    right:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    right:SetSize(37, 36)
-    right:SetPoint("TOPRIGHT", button, "TOPRIGHT", 7, 0)
-    right:SetTexCoord(0.015625, 0.59375, 0.667969, 0.808594)
-    button.Right = right
-
-    -- Inactive state: Middle piece (matches _uiframe-tab-center)
-    local middle = button:CreateTexture(nil, "BACKGROUND")
-    middle:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middle:SetHeight(36)
-    middle:SetPoint("TOPLEFT", left, "TOPRIGHT")
-    middle:SetPoint("TOPRIGHT", right, "TOPLEFT")
-    middle:SetTexCoord(0, 0.015625, 0.175781, 0.316406)
-    button.Middle = middle
-
-    -- Active state: Left piece (matches uiframe-activetab-left)
-    local leftActive = button:CreateTexture(nil, "BACKGROUND")
-    leftActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    leftActive:SetSize(35, 42)
-    leftActive:SetPoint("TOPLEFT", button, "TOPLEFT", -1, 0)
-    leftActive:SetTexCoord(0.015625, 0.5625, 0.496094, 0.660156)
-    leftActive:Hide()
-    button.LeftActive = leftActive
-
-    -- Active state: Right piece (matches uiframe-activetab-right)
-    local rightActive = button:CreateTexture(nil, "BACKGROUND")
-    rightActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    rightActive:SetSize(37, 42)
-    rightActive:SetPoint("TOPRIGHT", button, "TOPRIGHT", 8, 0)
-    rightActive:SetTexCoord(0.015625, 0.59375, 0.324219, 0.488281)
-    rightActive:Hide()
-    button.RightActive = rightActive
-
-    -- Active state: Middle piece (matches _uiframe-activetab-center)
-    local middleActive = button:CreateTexture(nil, "BACKGROUND")
-    middleActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middleActive:SetHeight(42)
-    middleActive:SetPoint("TOPLEFT", leftActive, "TOPRIGHT")
-    middleActive:SetPoint("TOPRIGHT", rightActive, "TOPLEFT")
-    middleActive:SetTexCoord(0, 0.015625, 0.00390625, 0.167969)
-    middleActive:Hide()
-    button.MiddleActive = middleActive
-
-    -- Highlight textures (hover state)
-    local leftHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    leftHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    leftHighlight:SetSize(35, 36)
-    leftHighlight:SetPoint("TOPLEFT", left, "TOPLEFT")
-    leftHighlight:SetTexCoord(0.015625, 0.5625, 0.816406, 0.957031)
-    leftHighlight:SetBlendMode("ADD")
-    leftHighlight:SetAlpha(0.4)
-    button.LeftHighlight = leftHighlight
-
-    local rightHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    rightHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    rightHighlight:SetSize(37, 36)
-    rightHighlight:SetPoint("TOPRIGHT", right, "TOPRIGHT")
-    rightHighlight:SetTexCoord(0.015625, 0.59375, 0.667969, 0.808594)
-    rightHighlight:SetBlendMode("ADD")
-    rightHighlight:SetAlpha(0.4)
-    button.RightHighlight = rightHighlight
-
-    local middleHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    middleHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middleHighlight:SetHeight(36)
-    middleHighlight:SetPoint("TOPLEFT", middle, "TOPLEFT")
-    middleHighlight:SetPoint("TOPRIGHT", middle, "TOPRIGHT")
-    middleHighlight:SetTexCoord(0, 0.015625, 0.175781, 0.316406)
-    middleHighlight:SetBlendMode("ADD")
-    middleHighlight:SetAlpha(0.4)
-    button.MiddleHighlight = middleHighlight
-
-    -- Text
-    button:SetNormalFontObject("GameFontNormalSmall")
-    button:SetHighlightFontObject("GameFontHighlightSmall")
-    button:SetDisabledFontObject("GameFontDisableSmall")
-
-    return button
+    return create_tab_button(parent, false)
 end
 
--- Creates top tab buttons (for keyboard/controller frames) with Anniversary compatibility
--- Matches Blizzard's PanelTopTabButtonMixin behavior:
--- - Uses BOTTOMLEFT/BOTTOMRIGHT anchors (not TOPLEFT!)
--- - Vertically flipped texture coords (vMax, vMin instead of vMin, vMax)
--- - 75% height of normal tabs
+-- A tab on top of the keyboard or the controller frame.
 function addon:CreateTopTabButton(parent)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(115, 32)
+    return create_tab_button(parent, true)
+end
 
-    local TOP_TAB_HEIGHT_PERCENT = 0.75
-
-    -- Inactive state: Left piece
-    local left = button:CreateTexture(nil, "BACKGROUND")
-    left:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    left:SetSize(35, 36 * TOP_TAB_HEIGHT_PERCENT)
-    left:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -3, 0)
-    left:SetTexCoord(0.015625, 0.5625, 0.957031, 0.816406)  -- V-flipped from CreateTabButton
-    button.Left = left
-
-    -- Inactive state: Right piece
-    local right = button:CreateTexture(nil, "BACKGROUND")
-    right:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    right:SetSize(37, 36 * TOP_TAB_HEIGHT_PERCENT)
-    right:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 7, 0)
-    right:SetTexCoord(0.015625, 0.59375, 0.808594, 0.667969)  -- V-flipped from CreateTabButton
-    button.Right = right
-
-    -- Inactive state: Middle piece
-    local middle = button:CreateTexture(nil, "BACKGROUND")
-    middle:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middle:SetHeight(36 * TOP_TAB_HEIGHT_PERCENT)
-    middle:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT")
-    middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
-    middle:SetTexCoord(0, 0.015625, 0.316406, 0.175781)  -- V-flipped from CreateTabButton
-    button.Middle = middle
-
-    -- Active state: Left piece
-    local leftActive = button:CreateTexture(nil, "BACKGROUND")
-    leftActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    leftActive:SetSize(35, 42 * TOP_TAB_HEIGHT_PERCENT)
-    leftActive:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -1, 0)
-    leftActive:SetTexCoord(0.015625, 0.5625, 0.660156, 0.496094)  -- V-flipped from CreateTabButton
-    leftActive:Hide()
-    button.LeftActive = leftActive
-
-    -- Active state: Right piece
-    local rightActive = button:CreateTexture(nil, "BACKGROUND")
-    rightActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    rightActive:SetSize(37, 42 * TOP_TAB_HEIGHT_PERCENT)
-    rightActive:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 8, 0)
-    rightActive:SetTexCoord(0.015625, 0.59375, 0.488281, 0.324219)  -- V-flipped from CreateTabButton
-    rightActive:Hide()
-    button.RightActive = rightActive
-
-    -- Active state: Middle piece
-    local middleActive = button:CreateTexture(nil, "BACKGROUND")
-    middleActive:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middleActive:SetHeight(42 * TOP_TAB_HEIGHT_PERCENT)
-    middleActive:SetPoint("BOTTOMLEFT", leftActive, "BOTTOMRIGHT")
-    middleActive:SetPoint("BOTTOMRIGHT", rightActive, "BOTTOMLEFT")
-    middleActive:SetTexCoord(0, 0.015625, 0.167969, 0.00390625)  -- V-flipped from CreateTabButton
-    middleActive:Hide()
-    button.MiddleActive = middleActive
-
-    -- Highlight textures
-    local leftHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    leftHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    leftHighlight:SetSize(35, 36 * TOP_TAB_HEIGHT_PERCENT)
-    leftHighlight:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT")
-    leftHighlight:SetTexCoord(0.015625, 0.5625, 0.957031, 0.816406)  -- V-flipped from CreateTabButton
-    leftHighlight:SetBlendMode("ADD")
-    leftHighlight:SetAlpha(0.4)
-    button.LeftHighlight = leftHighlight
-
-    local rightHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    rightHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    rightHighlight:SetSize(37, 36 * TOP_TAB_HEIGHT_PERCENT)
-    rightHighlight:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT")
-    rightHighlight:SetTexCoord(0.015625, 0.59375, 0.808594, 0.667969)  -- V-flipped from CreateTabButton
-    rightHighlight:SetBlendMode("ADD")
-    rightHighlight:SetAlpha(0.4)
-    button.RightHighlight = rightHighlight
-
-    local middleHighlight = button:CreateTexture(nil, "HIGHLIGHT")
-    middleHighlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\UIFrameTabs")
-    middleHighlight:SetHeight(36 * TOP_TAB_HEIGHT_PERCENT)
-    middleHighlight:SetPoint("BOTTOMLEFT", middle, "BOTTOMLEFT")
-    middleHighlight:SetPoint("BOTTOMRIGHT", middle, "BOTTOMRIGHT")
-    middleHighlight:SetTexCoord(0, 0.015625, 0.316406, 0.175781)  -- V-flipped from CreateTabButton
-    middleHighlight:SetBlendMode("ADD")
-    middleHighlight:SetAlpha(0.4)
-    button.MiddleHighlight = middleHighlight
-
-    -- Text
-    button:SetNormalFontObject("GameFontNormalSmall")
-    button:SetHighlightFontObject("GameFontHighlightSmall")
-    button:SetDisabledFontObject("GameFontDisableSmall")
-
+-- Whether a tab button has the six textures of its two looks (Blizzard's tab templates
+-- on Retail and Forever, addon:CreateTabButton and addon:CreateTopTabButton elsewhere).
+local function has_tab_textures(button)
     return button
+        and button.LeftActive and button.MiddleActive and button.RightActive
+        and button.Left and button.Middle and button.Right
+end
+
+-- Gives a tab button the look of the selected tab (`active`) or of a resting one.
+function addon:SetTabButtonActive(button, active)
+    if not has_tab_textures(button) then
+        return
+    end
+
+    button.LeftActive:SetShown(active)
+    button.MiddleActive:SetShown(active)
+    button.RightActive:SetShown(active)
+    button.Left:SetShown(not active)
+    button.Middle:SetShown(not active)
+    button.Right:SetShown(not active)
+    if active then
+        -- The template's mouseover glow does not go with the lit tab.
+        if button.LeftHighlight then
+            button.LeftHighlight:Hide()
+        end
+        if button.MiddleHighlight then
+            button.MiddleHighlight:Hide()
+        end
+        if button.RightHighlight then
+            button.RightHighlight:Hide()
+        end
+    end
+end
+
+-- The tabs on top of the keyboard and the controller frame: Close, Controls and Options,
+-- from the right. They light up under the pointer; Controls stays lit while the Controls
+-- window is open.
+function addon:CreateDeviceTopTabs(frame, device)
+    -- Reuse the named font on a rebuild so the font registry, keyed by object, keeps one
+    -- entry for it however CreateFont treats a taken name.
+    local font_name = device .. "_tab_custom_font"
+    local custom_font = _G[font_name] or CreateFont(font_name)
+    custom_font:SetFont(addon:GetFont(), addon:GetFontSize(0.75), "OUTLINE")
+    addon:RegisterFontString(custom_font, 0.75, false, "OUTLINE")
+
+    local level = frame:GetFrameLevel()
+
+    local function create_tab(label, anchor, anchor_point, x, on_click)
+        local button
+        if USE_ATLAS then
+            button = CreateFrame("Button", nil, frame, "PanelTopTabButtonTemplate")
+        else
+            button = addon:CreateTopTabButton(frame)
+        end
+        button:SetPoint("BOTTOMRIGHT", anchor, anchor_point, x, 0)
+        button:SetFrameLevel(level - 1)
+
+        button:SetText(label)
+        button:SetNormalFontObject(custom_font)
+        button:SetHighlightFontObject(custom_font)
+        button:SetDisabledFontObject(custom_font)
+
+        local text = button:GetFontString()
+        text:ClearAllPoints()
+        text:SetPoint("BOTTOM", button, "BOTTOM", 0, 4)
+        text:SetTextColor(1, 1, 1) -- Set text color to white
+
+        button:SetScript("OnClick", on_click)
+
+        addon:SetTabButtonActive(button, false)
+        button:SetScript("OnEnter", function()
+            addon:SetTabButtonActive(button, true)
+        end)
+        button:SetScript("OnLeave", function()
+            addon:SetTabButtonActive(button, false)
+        end)
+        return button
+    end
+
+    frame.close_button = create_tab("Close", frame, "TOPRIGHT", -8, function()
+        addon:DiscardLayoutChanges(device)
+        if addon.controls_frame then
+            addon.controls_frame:Hide()
+        end
+        addon:SafeHideFrame(frame)
+    end)
+
+    frame.controls_button = create_tab("Controls", frame.close_button, "BOTTOMLEFT", -4, function()
+        addon:ToggleControlsFrame(frame, device)
+    end)
+    frame.controls_button:SetScript("OnLeave", function()
+        if addon.controls_frame and addon.controls_frame:IsVisible() then
+            return
+        end
+        addon:SetTabButtonActive(frame.controls_button, false)
+    end)
+
+    frame.options_button = create_tab("Options", frame.controls_button, "BOTTOMLEFT", -4, function()
+        addon:OpenSettings()
+    end)
 end
 
 -- Creates close buttons using redbutton2x atlas (used by Controls frame)
@@ -598,6 +580,39 @@ local function layouts_equal(a, b)
     return true
 end
 
+-- Remembers where a device frame sits and how large it is drawn, for PlaceDeviceFrame.
+function addon:SaveDevicePosition(device)
+    local info = addon.DEVICES[device]
+    local frame = addon[info.frame]
+    if not frame then
+        return
+    end
+
+    local x, y = frame:GetCenter()
+    if not x or not y then
+        return
+    end
+
+    local saved = keyui_settings[info.position] or {}
+    keyui_settings[info.position] = saved
+    saved.x = x
+    saved.y = y
+    saved.scale = frame:GetScale()
+end
+
+-- Whether a device has a key on screen that addon:SaveDeviceLayout would save (it saves
+-- the visible keys). False, with a line in chat, when it has none: the device frame is closed,
+-- or every key was removed. Saving then wrote a layout without keys and made it current.
+function addon:HasKeysToSave(device)
+    for _, button in ipairs(addon[addon.DEVICES[device].keys]) do
+        if button:IsVisible() then
+            return true
+        end
+    end
+    print("KeyUI: This layout has no keys on screen, so there is nothing to save.")
+    return false
+end
+
 -- Whether two layout tables hold the same keys (deep comparison).
 function addon:LayoutsEqual(a, b)
     return layouts_equal(a, b)
@@ -617,18 +632,11 @@ function addon:ResolveLayoutByName(defaults, edited, current, name)
     return (type(defaults) == "table" and defaults[name]) or custom
 end
 
--- Where each device frame sits until it is moved, as an offset from the screen centre.
-local DEVICE_FRAMES = {
-    keyboard = { frame = "keyboard_frame", position = "keyboard_position", x = -300 },
-    mouse = { frame = "mouse_image", position = "mouse_position", x = 450 },
-    controller = { frame = "controller_frame", position = "controller_position", x = 0 },
-}
-
 -- Puts a device frame where its saved position says, or at its default place. For a new
 -- frame and after a profile import; not in combat, the frames parent secure buttons.
 -- The values are finite numbers or absent (NormalizeSettingTypes).
 function addon:PlaceDeviceFrame(device)
-    local info = DEVICE_FRAMES[device]
+    local info = addon.DEVICES[device]
     local frame = addon[info.frame]
     if not frame then
         return
@@ -641,7 +649,7 @@ function addon:PlaceDeviceFrame(device)
         frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", saved.x, saved.y)
         frame:SetScale(saved.scale or 1)
     else
-        frame:SetPoint("CENTER", UIParent, "CENTER", info.x, 0)
+        frame:SetPoint("CENTER", UIParent, "CENTER", info.default_x, 0)
         frame:SetScale(1)
     end
 end

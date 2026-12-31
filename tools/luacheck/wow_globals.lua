@@ -94,6 +94,8 @@ return {
         "UISpecialFrames", -- all
         "UnitAffectingCombat", -- all
         "UnitName", -- all
+        "WOW_PROJECT_CAMELOT", -- retail, forever
+        "WOW_PROJECT_ID", -- all
         "debugprofilestop", -- all
         "floor", -- all
         "tinsert", -- all
