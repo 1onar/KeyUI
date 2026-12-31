@@ -54,6 +54,54 @@ T.case("a pressed key lights up", function()
     keyui_settings.show_pushed_texture = true
 end)
 
+-- With "Detect modifier" on, the key of a held modifier is lit, the left and the right
+-- one apart.
+T.case("a held modifier key is lit", function()
+    local names = {
+        LALT = "IsLeftAltKeyDown", RALT = "IsRightAltKeyDown", LCTRL = "IsLeftControlKeyDown",
+        RCTRL = "IsRightControlKeyDown", LSHIFT = "IsLeftShiftKeyDown", RSHIFT = "IsRightShiftKeyDown",
+    }
+    local saved, held = {}, nil
+    for raw, name in pairs(names) do
+        saved[name] = _G[name]
+        _G[name] = function() return held == raw end
+    end
+    local function lit()
+        local found = {}
+        for raw in pairs(names) do
+            local key = T.key("keyboard", raw)
+            if key and key.highlight:IsShown() then found[#found + 1] = raw end
+        end
+        table.sort(found)
+        return table.concat(found, ",")
+    end
+    for raw in pairs(names) do
+        if T.check(T.key("keyboard", raw) ~= nil, "no key %s in the layout", raw) then
+            held = raw
+            addon:refresh_keys()
+            T.check(lit() == raw, "%s held, drawn anew: lit %s", raw, lit())
+            T.check(T.key("keyboard", raw).highlight:GetTexture():find("yellow_bg", 1, true) ~= nil,
+                "%s is lit with %s", raw, tostring(T.key("keyboard", raw).highlight:GetTexture()))
+            -- The lighter pass, when a modifier changes.
+            addon:refresh_changed_bindings()
+            T.check(lit() == raw, "%s held, modifier layer refreshed: lit %s", raw, lit())
+            held = nil
+            addon:refresh_changed_bindings()
+            T.check(lit() == "", "nothing held: lit %s", lit())
+        end
+    end
+    held = "LALT"
+    keyui_settings.listen_to_modifier = false
+    addon:refresh_keys()
+    T.check(lit() == "", "Detect modifier is off: lit %s", lit())
+    addon:refresh_changed_bindings()
+    T.check(lit() == "", "Detect modifier is off, modifier layer refreshed: lit %s", lit())
+    keyui_settings.listen_to_modifier = true
+    held = nil
+    for name, fn in pairs(saved) do _G[name] = fn end
+    addon:refresh_keys()
+end)
+
 local function edit(device)
     addon:ToggleControlsFrame(addon[device == "mouse" and "mouse_image" or device .. "_frame"], device)
     addon.controls_frame.edit_layout_button:Click()

@@ -137,11 +137,20 @@ local function key_highlight_size(button)
     return button:GetWidth() - inset, button:GetHeight() - inset
 end
 
--- Highlights a modifier button when the corresponding key is held down
-local function highlight_modifier_button(button)
-    button.highlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\yellow_bg")
-    button.highlight:SetSize(key_highlight_size(button))
-    button.highlight:Show()
+-- Lights an unbound modifier key (LALT ... RSHIFT) while that key is held down, with
+-- "Detect modifier" on.
+local function highlight_held_modifier(button)
+    if keyui_settings.listen_to_modifier ~= true then
+        return
+    end
+    local key = button.raw_key
+    if (key == "LALT" and IsLeftAltKeyDown()) or (key == "RALT" and IsRightAltKeyDown())
+        or (key == "LCTRL" and IsLeftControlKeyDown()) or (key == "RCTRL" and IsRightControlKeyDown())
+        or (key == "LSHIFT" and IsLeftShiftKeyDown()) or (key == "RSHIFT" and IsRightShiftKeyDown()) then
+        button.highlight:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\yellow_bg")
+        button.highlight:SetSize(key_highlight_size(button))
+        button.highlight:Show()
+    end
 end
 
 -- Determines the texture displayed on the button based on the key binding.
@@ -174,22 +183,7 @@ function addon:set_key(button)
 
         if not matched then
             if info.click_fallback then
-                local slot = addon:resolve_addon_slot(binding)
-                if slot then
-                    button.slot = slot
-
-                    if HasAction(slot) then
-                        local texture = GetActionTexture(slot)
-                        if texture then
-                            addon:SetButtonActionSlot(button, slot)
-                            button.icon:SetTexture(texture)
-                            button.icon:Show()
-                        end
-                    end
-
-                    addon:update_assisted_combat_indicator(button, slot)
-                    matched = true
-                end
+                matched = addon:process_addon_slot(binding, button)
             end
         end
 
@@ -219,27 +213,7 @@ function addon:set_key(button)
             addon:update_empty_binds(button)
         end
 
-        -- Highlight the modifier button if it is pressed
-        if keyui_settings.listen_to_modifier == true then
-            if IsLeftAltKeyDown() and button.raw_key == "LALT" then
-                highlight_modifier_button(button)
-            end
-            if IsRightAltKeyDown() and button.raw_key == "RALT" then
-                highlight_modifier_button(button)
-            end
-            if IsLeftControlKeyDown() and button.raw_key == "LCTRL" then
-                highlight_modifier_button(button)
-            end
-            if IsRightControlKeyDown() and button.raw_key == "RCTRL" then
-                highlight_modifier_button(button)
-            end
-            if IsLeftShiftKeyDown() and button.raw_key == "LSHIFT" then
-                highlight_modifier_button(button)
-            end
-            if IsRightShiftKeyDown() and button.raw_key == "RSHIFT" then
-                highlight_modifier_button(button)
-            end
-        end
+        highlight_held_modifier(button)
     end
 
     -- Update key text at the end
@@ -680,26 +654,7 @@ local function refresh_modifier_layer(button)
                 changed = true
             end
 
-            if keyui_settings.listen_to_modifier == true then
-                if IsLeftAltKeyDown() and button.raw_key == "LALT" then
-                    highlight_modifier_button(button)
-                end
-                if IsRightAltKeyDown() and button.raw_key == "RALT" then
-                    highlight_modifier_button(button)
-                end
-                if IsLeftControlKeyDown() and button.raw_key == "LCTRL" then
-                    highlight_modifier_button(button)
-                end
-                if IsRightControlKeyDown() and button.raw_key == "RCTRL" then
-                    highlight_modifier_button(button)
-                end
-                if IsLeftShiftKeyDown() and button.raw_key == "LSHIFT" then
-                    highlight_modifier_button(button)
-                end
-                if IsRightShiftKeyDown() and button.raw_key == "RSHIFT" then
-                    highlight_modifier_button(button)
-                end
-            end
+            highlight_held_modifier(button)
         end
 
         addon:update_button_key_text(button)

@@ -139,6 +139,15 @@ T.case("multi bar click bindings", function()
             end
         end
     end
+    -- Near misses: another click, an eighth bar, no number, text around the binding.
+    for _, binding in ipairs({
+        "CLICK MultiBarRightActionButton3Hotkey:LeftButton", "CLICK MultiBarRightActionButton3:RightButton",
+        "CLICK MultiBar8ActionButton1:HOTKEY", "CLICK MultiBarRightActionButton:HOTKEY",
+        "CLICK MultiBarRightActionButton3:HOTKEY2", "XCLICK MultiBarRightActionButton3:HOTKEY",
+    }) do
+        local slot = addon:resolve_addon_slot(binding, true)
+        T.check(slot == nil, "%s: slot %s, expected none", binding, tostring(slot))
+    end
     T.check(addon:resolve_addon_slot("CLICK SomethingElse:LeftButton", true) == nil, "an unknown button has a slot")
     T.check(addon:resolve_addon_slot("CLICK BT4StanceButton2:LeftButton", true) == nil, "a stance button has an action slot")
     T.check(addon:resolve_addon_slot(5, true) == nil, "a number has a slot")

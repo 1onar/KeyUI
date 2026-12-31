@@ -32,16 +32,16 @@ addon.loaded_integrations = addon.loaded_integrations or {}
 
 local addon_pattern_registry = {
     ElvUI = {
-        { pattern = "^CLICK ElvUI_Bar(%d+)Button(%d+):LeftButton$", handler = "process_elvui", kind = "addon_slot", error_prefix = "KeyUI: ElvUI integration error:" },
-        { pattern = "^ELVUIBAR(%d+)BUTTON(%d+)$", handler = "process_elvui", kind = "addon_slot", error_prefix = "KeyUI: ElvUI integration error:" },
+        { pattern = "^CLICK ElvUI_Bar(%d+)Button(%d+):LeftButton$", handler = "process_addon_slot", kind = "addon_slot", error_prefix = "KeyUI: ElvUI integration error:" },
+        { pattern = "^ELVUIBAR(%d+)BUTTON(%d+)$", handler = "process_addon_slot", kind = "addon_slot", error_prefix = "KeyUI: ElvUI integration error:" },
     },
     Bartender4 = {
         { pattern = "^CLICK BT4StanceButton(%d+):LeftButton$", handler = "process_addon_stance", error_prefix = "KeyUI: Bartender4 stance integration error:" },
-        { pattern = "^CLICK BT4Button(%d+):Keybind$", handler = "process_bartender", kind = "addon_slot", error_prefix = "KeyUI: Bartender4 integration error:" },
+        { pattern = "^CLICK BT4Button(%d+):Keybind$", handler = "process_addon_slot", kind = "addon_slot", error_prefix = "KeyUI: Bartender4 integration error:" },
     },
     Dominos = {
-        { pattern = "^CLICK DominosActionButton(%d+):HOTKEY$", handler = "process_dominos", kind = "addon_slot", error_prefix = "KeyUI: Dominos integration error:" },
-        { pattern = "^CLICK DominosActionButton(%d+)Hotkey:HOTKEY$", handler = "process_dominos", kind = "addon_slot", error_prefix = "KeyUI: Dominos integration error:" },
+        { pattern = "^CLICK DominosActionButton(%d+):HOTKEY$", handler = "process_addon_slot", kind = "addon_slot", error_prefix = "KeyUI: Dominos integration error:" },
+        { pattern = "^CLICK DominosActionButton(%d+)Hotkey:HOTKEY$", handler = "process_addon_slot", kind = "addon_slot", error_prefix = "KeyUI: Dominos integration error:" },
     },
     OPie = {
         { pattern = "^CLICK ORL_RProxy.*$", handler = "process_opie", pass_binding = false, error_prefix = "KeyUI: OPie integration error:" },
@@ -719,58 +719,31 @@ local dominos_click_offsets = {
     multibar7             = 156,  -- slots 157-168
 }
 
+-- Blizzard's side bars as Dominos names their buttons: the key of dominos_click_offsets
+-- and the reason reported for the slot.
+local MULTIBAR_CLICK_BARS = {
+    MultiBarRight = { "multibar_right", "multibar_right_click_fallback" },
+    MultiBarLeft = { "multibar_left", "multibar_left_click_fallback" },
+    MultiBarBottomRight = { "multibar_bottom_right", "multibar_bottom_right_click_fallback" },
+    MultiBarBottomLeft = { "multibar_bottom_left", "multibar_bottom_left_click_fallback" },
+    MultiBar5 = { "multibar5", "multibar5_click_fallback" },
+    MultiBar6 = { "multibar6", "multibar6_click_fallback" },
+    MultiBar7 = { "multibar7", "multibar7_click_fallback" },
+}
+
+-- "CLICK <bar>ActionButton<n>Hotkey:HOTKEY", "...<n>:HOTKEY" or "...<n>:LeftButton".
 local function resolve_multibar_click_slot(binding)
     if type(binding) ~= "string" then
         return nil, nil
     end
 
-    local multibar_right = binding:match("^CLICK MultiBarRightActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBarRightActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBarRightActionButton(%d+):LeftButton$")
-    if multibar_right then
-        return dominos_click_offsets.multibar_right + tonumber(multibar_right), "multibar_right_click_fallback"
+    local bar_name, index, suffix, click = binding:match("^CLICK (MultiBar%w-)ActionButton(%d+)(%a*):(%a+)$")
+    local bar = bar_name and MULTIBAR_CLICK_BARS[bar_name]
+    if not bar then
+        return nil, nil
     end
-
-    local multibar_left = binding:match("^CLICK MultiBarLeftActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBarLeftActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBarLeftActionButton(%d+):LeftButton$")
-    if multibar_left then
-        return dominos_click_offsets.multibar_left + tonumber(multibar_left), "multibar_left_click_fallback"
-    end
-
-    local multibar_bottom_right = binding:match("^CLICK MultiBarBottomRightActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBarBottomRightActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBarBottomRightActionButton(%d+):LeftButton$")
-    if multibar_bottom_right then
-        return dominos_click_offsets.multibar_bottom_right + tonumber(multibar_bottom_right), "multibar_bottom_right_click_fallback"
-    end
-
-    local multibar_bottom_left = binding:match("^CLICK MultiBarBottomLeftActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBarBottomLeftActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBarBottomLeftActionButton(%d+):LeftButton$")
-    if multibar_bottom_left then
-        return dominos_click_offsets.multibar_bottom_left + tonumber(multibar_bottom_left), "multibar_bottom_left_click_fallback"
-    end
-
-    local multibar5 = binding:match("^CLICK MultiBar5ActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBar5ActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBar5ActionButton(%d+):LeftButton$")
-    if multibar5 then
-        return dominos_click_offsets.multibar5 + tonumber(multibar5), "multibar5_click_fallback"
-    end
-
-    local multibar6 = binding:match("^CLICK MultiBar6ActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBar6ActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBar6ActionButton(%d+):LeftButton$")
-    if multibar6 then
-        return dominos_click_offsets.multibar6 + tonumber(multibar6), "multibar6_click_fallback"
-    end
-
-    local multibar7 = binding:match("^CLICK MultiBar7ActionButton(%d+)Hotkey:HOTKEY$")
-        or binding:match("^CLICK MultiBar7ActionButton(%d+):HOTKEY$")
-        or binding:match("^CLICK MultiBar7ActionButton(%d+):LeftButton$")
-    if multibar7 then
-        return dominos_click_offsets.multibar7 + tonumber(multibar7), "multibar7_click_fallback"
+    if (suffix == "Hotkey" and click == "HOTKEY") or (suffix == "" and (click == "HOTKEY" or click == "LeftButton")) then
+        return dominos_click_offsets[bar[1]] + tonumber(index), bar[2]
     end
 
     return nil, nil
@@ -945,69 +918,34 @@ function addon:resolve_addon_slot(binding, silent)
     return nil
 end
 
--- Handles processing for ElvUI action bar buttons
-function addon:process_elvui(binding, button)
+-- Shows the action of a button of a bar addon (ElvUI, Bartender4, Dominos, or any CLICK
+-- binding whose frame resolves to a slot). Returns whether the binding named a slot.
+function addon:process_addon_slot(binding, button)
     local slot = addon:resolve_addon_slot(binding)
-    if slot then
-        button.slot = slot
-
-        if HasAction(slot) then
-            local texture = GetActionTexture(slot)
-            if texture then
-                addon:SetButtonActionSlot(button, slot)
-                button.icon:SetTexture(texture)
-                button.icon:Show()
-            end
-        end
-
-        addon:update_assisted_combat_indicator(button, slot)
+    if not slot then
+        return false
     end
-end
+    button.slot = slot
 
--- Handles processing for Bartender 4 button bindings
-function addon:process_bartender(binding, button)
-    local slot = addon:resolve_addon_slot(binding)
-    if slot then
-        button.slot = slot
-
-        if HasAction(slot) then
-            local texture = GetActionTexture(slot)
-            if texture then
-                addon:SetButtonActionSlot(button, slot)
-                button.icon:SetTexture(texture)
-                button.icon:Show()
-            end
+    if HasAction(slot) then
+        local texture = GetActionTexture(slot)
+        if texture then
+            addon:SetButtonActionSlot(button, slot)
+            button.icon:SetTexture(texture)
+            button.icon:Show()
         end
-
-        addon:update_assisted_combat_indicator(button, slot)
     end
-end
 
--- Handles processing for Dominos action button bindings
-function addon:process_dominos(binding, button)
-    local slot = addon:resolve_addon_slot(binding)
-    if slot then
-        button.slot = slot
-
-        if HasAction(slot) then
-            local texture = GetActionTexture(slot)
-            if texture then
-                addon:SetButtonActionSlot(button, slot)
-                button.icon:SetTexture(texture)
-                button.icon:Show()
-            end
-        end
-
-        addon:update_assisted_combat_indicator(button, slot)
-    end
+    addon:update_assisted_combat_indicator(button, slot)
+    return true
 end
 
 -- ---------------------------------------------------------------------------
 -- Action slots without drawing
 -- ---------------------------------------------------------------------------
 
--- process_elvui/bartender/dominos and the generic CLICK fallback in set_key only give a
--- key its action slot when the slot holds something with an icon.
+-- addon:process_addon_slot only gives a key its action slot when the slot holds something
+-- with an icon.
 local function addon_slot_with_action(binding, silent)
     local slot = addon:resolve_addon_slot(binding, silent)
     if slot and HasAction(slot) and GetActionTexture(slot) then
