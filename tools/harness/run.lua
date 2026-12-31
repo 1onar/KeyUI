@@ -56,6 +56,13 @@ local function select_layout(device, name, layout)
     end
 end
 
+local function save_layout(device, name)
+    if addon.SaveDeviceLayout then
+        return addon:SaveDeviceLayout(device, name)
+    end
+    return addon["save_" .. device .. "_layout"](addon, name)
+end
+
 local function discard_layout_changes(device)
     if addon.DiscardLayoutChanges then
         addon:DiscardLayoutChanges(device)
@@ -2279,7 +2286,7 @@ step("60s no layout saved for a closed device", function()
             tostring(controls.keyboard_button:IsShown()), tostring(controls.mouse_button:IsShown())))
     end
     local current = next(keyui_settings.layout_current_keyboard)
-    if addon:save_keyboard_layout("Empty Board") or keyui_settings.layout_edited_keyboard["Empty Board"]
+    if save_layout("keyboard", "Empty Board") or keyui_settings.layout_edited_keyboard["Empty Board"]
         or next(keyui_settings.layout_current_keyboard) ~= current then
         problem("60s closed device: a keyboard layout without keys was saved")
     end

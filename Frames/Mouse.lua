@@ -103,27 +103,14 @@ function addon:create_mouse_frame()
     return mouse_frame
 end
 
--- Returns true once saved, false for a refused name, "pending" while the player is asked
--- whether to replace another custom layout (`force` skips that question).
-function addon:save_mouse_layout(layout_name, force)
-    if not addon:HasKeysToSave("mouse") then
-        return false
-    end
-    local name, pending = addon:CheckLayoutSaveName("mouse", layout_name, force)
-    if not name then
-        return pending or false
-    end
+-- The keys on screen as the rows of a layout, for addon:SaveDeviceLayout.
+function addon:capture_mouse_layout()
+    local rows = {}
 
-    print("KeyUI: Saved the new mouse layout '" .. name .. "'.")
-
-    -- Initialize a new table for the saved layout
-    keyui_settings.layout_edited_mouse[name] = {}
-
-    -- Iterate through all mouse buttons to save their data
     for _, button in ipairs(addon.keys_mouse) do
         if button:IsVisible() then
             -- Save button properties: label, position, width, and height
-            keyui_settings.layout_edited_mouse[name][#keyui_settings.layout_edited_mouse[name] + 1] = {
+            rows[#rows + 1] = {
                 button.raw_key,                                                -- Button name
                 floor(button:GetLeft() - addon.mouse_frame:GetLeft() + 0.5),   -- X position
                 floor(button:GetTop() - addon.mouse_frame:GetTop() + 0.5),     -- Y position
@@ -133,25 +120,7 @@ function addon:save_mouse_layout(layout_name, force)
         end
     end
 
-    -- Clear the current layout and assign the new one
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[name] = keyui_settings.layout_edited_mouse[name]
-    -- The same bookkeeping as selecting a layout; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_mouse.currentboard = name
-
-    -- Remove Mouse edited flag
-    addon.keys_mouse_edited = false
-    if addon.mouse_image.edit_frame then
-        addon.mouse_image.edit_frame:Hide()
-    end
-
-    -- Refresh the keys and update the dropdown menu
-    addon:refresh_layouts()
-
-    if addon.mouse_selector then
-        addon.mouse_selector:SetDefaultText(name)
-    end
-    return true
+    return rows
 end
 
 function addon:generate_mouse_key_frames()
@@ -184,7 +153,7 @@ function addon:generate_mouse_key_frames()
 
             addon.keys_mouse[active_count] = button
             button:ClearAllPoints()
-            -- save_mouse_layout stores the offset from the frame's left edge, so anchor
+            -- capture_mouse_layout stores the offset from the frame's left edge, so anchor
             -- from the left as well. TOPRIGHT only round-tripped while every button was
             -- exactly as wide as the frame.
             button:SetPoint("TOPLEFT", addon.mouse_frame, "TOPLEFT", button_data[2], button_data[3])

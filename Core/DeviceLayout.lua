@@ -1,7 +1,7 @@
 local _, addon = ...
 
 -- The layout a device shows: making one current, taking one by name or from the layout
--- menu, and giving up an edit. `device` is "keyboard", "mouse" or "controller"; what
+-- menu, saving the keys on screen as one, and giving up an edit. `device` is "keyboard", "mouse" or "controller"; what
 -- differs between them by name comes from addon.DEVICES.
 
 local DEVICES = addon.DEVICES
@@ -56,6 +56,39 @@ function addon:SelectLayout(device, name, layout)
     end
     addon:SetCurrentLayout(device, name, layout or addon[DEVICES[device].defaults][name])
     addon:refresh_layouts()
+end
+
+-- Saves the keys on screen as the custom layout `layout_name` and makes it current.
+-- Returns true once saved, false for a refused name, "pending" while the player is asked
+-- whether to replace another custom layout (`force` skips that question).
+function addon:SaveDeviceLayout(device, layout_name, force)
+    if not addon:HasKeysToSave(device) then
+        return false
+    end
+    local name, pending = addon:CheckLayoutSaveName(device, layout_name, force)
+    if not name then
+        return pending or false
+    end
+    local info = DEVICES[device]
+
+    print("KeyUI: Saved the new " .. device .. " layout '" .. name .. "'.")
+
+    local layout = addon[info.capture_layout](addon)
+    keyui_settings[info.layout_edited][name] = layout
+    addon:SetCurrentLayout(device, name, layout)
+
+    addon[info.edited] = false
+    if addon[info.frame].edit_frame then
+        addon[info.frame].edit_frame:Hide()
+    end
+
+    -- Refresh the keys and update the dropdown menu
+    addon:refresh_layouts()
+
+    if addon[info.selector] then
+        addon[info.selector]:SetDefaultText(name)
+    end
+    return true
 end
 
 -- Gives up the edit of a device's layout: locks it again and puts the keys back where

@@ -257,21 +257,9 @@ function addon:create_keyboard_frame()
     return keyboard_frame
 end
 
--- Returns true once saved, false for a refused name, "pending" while the player is asked
--- whether to replace another custom layout (`force` skips that question).
-function addon:save_keyboard_layout(layout_name, force)
-    if not addon:HasKeysToSave("keyboard") then
-        return false
-    end
-    local name, pending = addon:CheckLayoutSaveName("keyboard", layout_name, force)
-    if not name then
-        return pending or false
-    end
-
-    print("KeyUI: Saved the new keyboard layout '" .. name .. "'.")
-
-    -- Initialize a new table for the saved layout
-    keyui_settings.layout_edited_keyboard[name] = {}
+-- The keys on screen as the rows of a layout, for addon:SaveDeviceLayout.
+function addon:capture_keyboard_layout()
+    local rows = {}
 
     -- First pass: Find minimum X and maximum Y (closest to 0) of visible buttons
     -- This allows us to normalize positions so deleted top/left rows don't leave empty space
@@ -313,7 +301,7 @@ function addon:save_keyboard_layout(layout_name, force)
             local icon_size = button.original_icon_size or DEFAULT_ICON_SIZE
 
             -- Save button properties: label, position, width, height, and icon sizes
-            keyui_settings.layout_edited_keyboard[name][#keyui_settings.layout_edited_keyboard[name] + 1] = {
+            rows[#rows + 1] = {
                 button.raw_key,                         -- Button name (column 1)
                 x,                                      -- X position normalized (column 2)
                 y,                                      -- Y position normalized (column 3)
@@ -325,25 +313,7 @@ function addon:save_keyboard_layout(layout_name, force)
         end
     end
 
-    -- Clear the current layout and assign the new one
-    wipe(keyui_settings.layout_current_keyboard)
-    keyui_settings.layout_current_keyboard[name] = keyui_settings.layout_edited_keyboard[name]
-    -- The same bookkeeping as selecting a layout; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_keyboard.currentboard = name
-
-    -- Remove Keyboard edited flag
-    addon.keys_keyboard_edited = false
-    if addon.keyboard_frame.edit_frame then
-        addon.keyboard_frame.edit_frame:Hide()
-    end
-
-    -- Refresh the keys and update the dropdown menu
-    addon:refresh_layouts()
-
-    if addon.keyboard_selector then
-        addon.keyboard_selector:SetDefaultText(name)
-    end
-    return true
+    return rows
 end
 
 -- Layouts saved before issue #83 was fixed can hold the 30x30 of a movement arrow as the

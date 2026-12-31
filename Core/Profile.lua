@@ -1121,11 +1121,10 @@ StaticPopupDialogs["KEYUI_LAYOUT_OVERWRITE"] = {
     whileDead = true,
     hideOnEscape = true,
     OnAccept = function(_, data)
-        local save = data and addon["save_" .. tostring(data.layoutType) .. "_layout"]
-        if not save then
+        if not (data and DEVICES[data.layoutType]) then
             return
         end
-        if save(addon, data.layoutName, true) and addon.controls_frame then
+        if addon:SaveDeviceLayout(data.layoutType, data.layoutName, true) and addon.controls_frame then
             addon.controls_frame:Show()
         end
     end,

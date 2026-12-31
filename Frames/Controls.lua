@@ -995,12 +995,8 @@ function addon:create_name_input_dialog()
         local layout_name = name_input_frame.input_box:GetText()
 
         local saved = false
-        if addon.active_control_tab == "keyboard" then
-            saved = addon:save_keyboard_layout(layout_name)
-        elseif addon.active_control_tab == "mouse" then
-            saved = addon:save_mouse_layout(layout_name)
-        elseif addon.active_control_tab == "controller" then
-            saved = addon:save_controller_layout(layout_name)
+        if addon.DEVICES[addon.active_control_tab] then
+            saved = addon:SaveDeviceLayout(addon.active_control_tab, layout_name)
         end
 
         -- A refused name (empty, a built-in layout's) keeps the dialog open, so the edits

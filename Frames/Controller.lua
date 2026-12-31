@@ -324,31 +324,19 @@ function addon:SyncControllerSystem()
     end
 end
 
--- Returns true once saved, false for a refused name, "pending" while the player is asked
--- whether to replace another custom layout (`force` skips that question).
-function addon:save_controller_layout(layout_name, force)
-    if not addon:HasKeysToSave("controller") then
-        return false
-    end
-    local name, pending = addon:CheckLayoutSaveName("controller", layout_name, force)
-    if not name then
-        return pending or false
-    end
-
-    print("KeyUI: Saved the new controller layout '" .. name .. "'.")
-
-    -- Initialize a new table for the saved layout
-    keyui_settings.layout_edited_controller[name] = {}
+-- The keys on screen as the rows of a layout, for addon:SaveDeviceLayout. The layout
+-- keeps the controller family it was made on.
+function addon:capture_controller_layout()
+    local rows = {}
 
     -- Get the center of the controller frame for relative X calculation
     local controller_center_x = addon.controller_frame:GetLeft() + (addon.controller_frame:GetWidth() / 2)
     local controller_bottom_y = addon.controller_frame:GetBottom()
 
-    -- Iterate through all controller buttons to save their data
     for _, button in ipairs(addon.keys_controller) do
         if button:IsVisible() then
             -- Save button properties: label, position, width, and height
-            keyui_settings.layout_edited_controller[name][#keyui_settings.layout_edited_controller[name] + 1] = {
+            rows[#rows + 1] = {
                 button.raw_key,                                                     -- Button name
                 floor(button:GetCenter() - controller_center_x + 0.5),              -- X position relative to CENTER
                 floor(button:GetBottom() - controller_bottom_y + 0.5),              -- Y position relative to BOTTOM
@@ -358,28 +346,8 @@ function addon:save_controller_layout(layout_name, force)
         end
     end
 
-    -- Set the layout_type for the saved layout
-    keyui_settings.layout_edited_controller[name].layout_type = addon.controller_system or "generic"
-
-    -- Clear the current layout and assign the new one
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[name] = keyui_settings.layout_edited_controller[name]
-    -- The same bookkeeping as selecting a layout; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_controller.currentboard = name
-
-    -- Remove Controller edited flag
-    addon.keys_controller_edited = false
-    if addon.controller_frame.edit_frame then
-        addon.controller_frame.edit_frame:Hide()
-    end
-
-    -- Refresh the keys and update the dropdown menu
-    addon:refresh_layouts()
-
-    if addon.controller_selector then
-        addon.controller_selector:SetDefaultText(name)
-    end
-    return true
+    rows.layout_type = addon.controller_system or "generic"
+    return rows
 end
 
 -- This function updates the controller layout by creating, positioning, and resizing button frames based on the current configuration.

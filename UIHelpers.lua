@@ -604,8 +604,8 @@ function addon:SaveDevicePosition(device)
     saved.scale = frame:GetScale()
 end
 
--- Whether a device has a key on screen that save_*_layout would save (they save the
--- visible keys). False, with a line in chat, when it has none: the device frame is closed,
+-- Whether a device has a key on screen that addon:SaveDeviceLayout would save (it saves
+-- the visible keys). False, with a line in chat, when it has none: the device frame is closed,
 -- or every key was removed. Saving then wrote a layout without keys and made it current.
 function addon:HasKeysToSave(device)
     for _, button in ipairs(addon[addon.DEVICES[device].keys]) do
