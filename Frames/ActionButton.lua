@@ -928,3 +928,256 @@ end
 function addon:refresh_overlays()
     addon:ForEachKey("UpdateButtonOverlays")
 end
+
+-- ---------------------------------------------------------------------------
+-- The key button
+-- ---------------------------------------------------------------------------
+
+-- The body of a mouse or controller key, which looks like an action button.
+local function create_action_button_body(button)
+    -- Add Background Texture
+    local background = button:CreateTexture(nil, "BACKGROUND")
+    background:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Background\\actionbutton_bg")
+    background:SetWidth(44)
+    background:SetHeight(44)
+    background:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.background = background
+
+    -- Add Border Texture
+    local border = button:CreateTexture(nil, "OVERLAY")
+    addon:SetTexture(border, "UI-HUD-ActionBar-IconFrame",
+        "Interface\\AddOns\\KeyUI\\Media\\Atlas\\CombatAssistantSingleButton",
+        {0.707031, 0.886719, 0.248047, 0.291992})
+    border:SetAllPoints()
+    button.border = border
+end
+
+-- Where the keys of the devices differ. A keyboard key is a keycap (addon:CreateKeycap in
+-- Frames/Keyboard.lua) whose icon sits above the centre and is sized by the layout; the
+-- keys of mouse and controller are action buttons.
+--   keycap                    a keycap instead of an action button
+--   place_short_key           puts the key name (e.g. a-c-s-1) on the key
+--   label_height, label_y     the binding name at the bottom of the key
+--   icon_y, icon_inset        icon and highlight: raised by, cropped by on each side
+--   highlight_size            side of the highlight where the layout does not set it
+--   hover_slot                the field of the key whose action bar button looks pushed
+--                             while the pointer is on the key: slot is what the binding
+--                             names, active_slot is not set for an empty slot of a
+--                             side bar or of a bar addon
+--   capture_while_dragging    a key the pointer enters in edit mode takes key input even
+--                             while another key is being dragged
+-- The last two are differences the devices have always had, kept as they were.
+local KEY_PARTS = {
+    keyboard = {
+        keycap = true,
+        place_short_key = function(button)
+            button.short_key:SetHeight(20)
+            -- The width is calculated in addon:set_key.
+            button.short_key:SetPoint("TOPRIGHT", button, "TOPRIGHT", -4, -6)
+            button.short_key:SetJustifyH("RIGHT")
+            button.short_key:SetJustifyV("TOP")
+        end,
+        label_height = 30, label_y = 12,
+        icon_y = 4, icon_inset = 0.075,
+        hover_slot = "slot",
+        capture_while_dragging = true,
+    },
+    mouse = {
+        place_short_key = function(button)
+            button.short_key:SetHeight(20)
+            -- The width is calculated in addon:set_key.
+            button.short_key:SetPoint("TOP", button, "TOP", 0, -6)
+            button.short_key:SetJustifyH("RIGHT")
+            button.short_key:SetJustifyV("TOP")
+        end,
+        label_height = 25, label_y = 6,
+        icon_y = 0, icon_inset = 0.05, highlight_size = 44,
+        hover_slot = "active_slot",
+    },
+    controller = {
+        place_short_key = function(button)
+            button.short_key:SetScale(1.4)
+        end,
+        label_height = 25, label_y = 6,
+        icon_y = 0, icon_inset = 0.05, highlight_size = 44,
+        hover_slot = "active_slot",
+    },
+}
+
+-- Builds key number `index` of a device. Called by the key pool (addon:AcquireKeyButton),
+-- which keeps the button for good.
+function addon:CreateKeyButton(device, index)
+    local info = addon.DEVICES[device]
+    local parts = KEY_PARTS[device]
+
+    -- Secure action button: allows combat clicks and drag/drop on action slots.
+    -- ActionButtonSpellFXTemplate adds spell cast/channel/empower animations (Mainline clients: Retail, Forever).
+    local name = "KeyUIButton_" .. device .. "_" .. (index or 0)
+    local templates = "SecureActionButtonTemplate"
+    if addon.VERSION.isModern then
+        templates = templates .. ", ActionButtonSpellFXTemplate"
+    end
+    if parts.keycap then
+        templates = templates .. ", BackdropTemplate"
+    end
+    local button = CreateFrame("CheckButton", name, addon[info.frame], templates)
+
+    -- Release-only clicks, and no action on right-click; see InitSecureClickAttributes.
+    -- Drag registration so dragging picks up the action instead of casting the spell.
+    addon:InitSecureClickAttributes(button)
+    button:RegisterForDrag("LeftButton", "RightButton")
+    button:EnableMouse(true)
+    -- Keyboard, wheel and gamepad input only while hovered in edit mode; see
+    -- SetKeyCaptureEnabled.
+    button:SetMovable(true)
+    -- A key dragged in edit mode stays on the screen.
+    button:SetClampedToScreen(true)
+
+    if parts.keycap then
+        addon:CreateKeycap(button)
+    else
+        create_action_button_body(button)
+    end
+
+    -- Keybind text string of the button (e.g. a-c-s-1)
+    button.short_key = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    button.short_key:SetTextColor(1, 1, 1)
+    parts.place_short_key(button)
+    button.short_key:Show()
+
+    -- Font string to display the interface action text (toggled by function addon:create_action_labels)
+    button.readable_binding = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    button.readable_binding:SetFont(addon:GetCondensedFont(), addon:GetFontSize(0.75), "OUTLINE")
+    addon:RegisterFontString(button.readable_binding, 0.75, true, "OUTLINE")
+    button.readable_binding:SetTextColor(1, 1, 1)
+    button.readable_binding:SetHeight(parts.label_height)
+    -- The width is calculated in addon:create_action_labels.
+    button.readable_binding:SetPoint("BOTTOM", button, "BOTTOM", 1, parts.label_y)
+    button.readable_binding:SetJustifyV("BOTTOM")
+    button.readable_binding:SetText("")
+
+    -- Icon texture for the button. Its size is set when the layout is drawn.
+    local inset = parts.icon_inset
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetPoint("CENTER", button, "CENTER", 0, parts.icon_y)
+    button.icon:SetTexCoord(inset, 1 - inset, inset, 1 - inset)
+
+    -- Cooldown overlay
+    button.cooldown = addon.CreateCooldownFrame(button)
+    -- Stack / charge count
+    button.count_text = addon.CreateCountText(button)
+    -- Charge recharge cooldown (separate ring, no swipe)
+    button.charge_cooldown = addon.CreateChargeCooldownFrame(button)
+    -- Loss-of-Control cooldown (red swipe for stun/fear/etc.)
+    button.loc_cooldown = addon.CreateLoCCooldownFrame(button)
+    -- Auto-attack / auto-shot flash overlay
+    button.flash_texture = addon.CreateFlashTexture(button)
+    -- Equipped item border (green border when item is equipped)
+    button.equipped_border = addon.CreateEquippedBorder(button)
+    -- Pet auto-cast rotating dots overlay
+    button.autocast_overlay = addon.CreateAutoCastOverlay(button, name)
+
+    -- Highlight texture for the button.
+    button.highlight = button:CreateTexture(nil, "ARTWORK")
+    if parts.highlight_size then
+        button.highlight:SetSize(parts.highlight_size, parts.highlight_size)
+    end
+    button.highlight:SetPoint("CENTER", button, "CENTER", 0, parts.icon_y)
+    button.highlight:SetTexCoord(inset, 1 - inset, inset, 1 - inset)
+    button.highlight:Hide()
+
+    -- Keypress highlight border (brief glow when key is pressed)
+    button.keypress_highlight = CreateFrame("Frame", nil, button, "BackdropTemplate")
+    button.keypress_highlight:SetPoint("TOPLEFT", button, "TOPLEFT", -3, 3)
+    button.keypress_highlight:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 3, -3)
+    button.keypress_highlight:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16 })
+    button.keypress_highlight:SetBackdropBorderColor(1, 1, 1, 1)
+    button.keypress_highlight:SetFrameLevel(button:GetFrameLevel() + 5)
+    button.keypress_highlight:Hide()
+
+    if parts.keycap then
+        addon:ApplyKeyStyle(button)
+    end
+
+    -- Edit mode: hover a key and press a key, turn the wheel or press a gamepad button
+    -- to rename it.
+    addon:InstallKeyEditHandlers(button,
+        function() return addon[info.locked] == false end,
+        function() addon[info.edited] = true end)
+
+    -- Define the mouse hover behavior to show tooltips.
+    button:SetScript("OnEnter", function(self)
+        addon.current_hovered_button = button -- save the current hovered button to re-trigger tooltip
+        addon:button_mouse_over(button)
+
+        -- Only in edit mode. This used to switch input on for every hover, in combat too
+        -- (a blocked call on a secure button), and once an edit session had installed the
+        -- handlers, a keypress over a locked key renamed it and was swallowed. Without
+        -- the switch-on a key took input only until it was first left, so renaming by
+        -- keypress failed on any key hovered before.
+        addon:SetKeyCaptureEnabled(button, addon[info.locked] == false
+            and (parts.capture_while_dragging or not addon.is_moving))
+
+        addon:show_pushed_texture(self[parts.hover_slot])
+    end)
+
+    button:SetScript("OnLeave", function()
+        addon.current_hovered_button = nil -- Clear the current hovered button
+        GameTooltip:Hide()
+        if addon.keyui_tooltip_frame then addon.keyui_tooltip_frame:Hide() end
+        addon:SetKeyCaptureEnabled(button, false)
+
+        if addon.current_pushed_button then
+            addon.current_pushed_button:Hide()
+            addon.current_pushed_button = nil -- Clear the current pushed button
+        end
+    end)
+
+    -- Drag start: pick up action from slot (locked mode only, outside combat).
+    button:SetScript("OnDragStart", function(self, mousebutton)
+        if addon[info.locked] ~= false and mousebutton == "LeftButton" then
+            addon:handle_action_drag(self)
+        end
+    end)
+
+    -- Receive drag: place action into slot (locked mode only, outside combat).
+    button:SetScript("OnReceiveDrag", function(self)
+        if addon[info.locked] ~= false then
+            addon:handle_action_drag(self)
+        end
+    end)
+
+    -- Define behavior for mouse down actions (left-click).
+    button:SetScript("OnMouseDown", function(self, mousebutton)
+        if mousebutton == "LeftButton" then
+            if addon[info.locked] == false then
+                addon:handle_drag_or_size(self, mousebutton)
+                addon[info.edited] = true
+            end
+            -- Locked: AnyUp fires UseAction on mouse release, and cursor-drops are
+            -- handled natively by OnReceiveDrag (like Blizzard's ActionButton).
+        elseif mousebutton ~= "RightButton" then
+            -- Right-click opens the context menu on release, so it must not also rename
+            -- the key the menu is about to act on.
+            if addon[info.locked] == false then
+                addon:handle_key_down(self, mousebutton)
+                addon[info.edited] = true
+            end
+        end
+    end)
+
+    -- Define behavior for mouse up actions (left-click and right-click).
+    button:SetScript("OnMouseUp", function(self, mousebutton)
+        if mousebutton == "LeftButton" then
+            if addon[info.locked] == false then
+                addon:handle_release(self, mousebutton)
+            end
+        elseif mousebutton == "RightButton" then
+            addon.current_clicked_key = self    -- save the current clicked key
+            addon.current_slot = self.slot      -- save the current clicked slot
+            MenuUtil.CreateContextMenu(self, addon.context_menu_generator)
+        end
+    end)
+
+    return button
+end

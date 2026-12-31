@@ -148,6 +148,47 @@ T.case("edit mode moves and removes keys", function()
     end
 end)
 
+-- Two things the keyboard keys have always done differently from the mouse and controller
+-- keys; addon:CreateKeyButton keeps both (KEY_PARTS in Frames/ActionButton.lua). They are
+-- pinned here so that building all keys in one place cannot change either by accident.
+-- When one is made the same on all devices on purpose, this case changes with it.
+T.case("what the keyboard keys do differently under the pointer", function()
+    -- While a key is dragged, another key the pointer enters takes key input on the
+    -- keyboard only.
+    for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
+        edit(device)
+        local dragged, entered = addon["keys_" .. device][1], addon["keys_" .. device][2]
+        H.run_script(dragged, "OnMouseDown", "LeftButton")
+        H.run_script(entered, "OnEnter")
+        T.check(addon.is_moving == true and entered:IsKeyboardEnabled() == (device == "keyboard"),
+            "%s: a key entered during a drag takes key input: %s", device, tostring(entered:IsKeyboardEnabled()))
+        H.run_script(entered, "OnLeave")
+        H.run_script(dragged, "OnMouseUp", "LeftButton")
+        cancel_edit()
+    end
+
+    -- A key bound to an empty slot of another bar than the main one: the keyboard key
+    -- makes the action button of that slot look pushed, the others only do so for a
+    -- slot that holds something.
+    local before = { S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP }
+    local empty = "MULTIACTIONBAR1BUTTON1"
+    S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP = empty, empty, empty
+    H.fire("UPDATE_BINDINGS")
+    H.flush()
+    for device, raw in pairs({ keyboard = "1", mouse = "BUTTON3", controller = "PADDUP" }) do
+        local key = T.key(device, raw)
+        if T.check(key and key.slot ~= nil and key.active_slot == nil, "%s: %s is not on an empty slot", device, raw) then
+            H.run_script(key, "OnEnter")
+            T.check((addon.current_pushed_button ~= nil) == (device == "keyboard"),
+                "%s: the action button of an empty slot looks pushed: %s", device, tostring(addon.current_pushed_button ~= nil))
+            H.run_script(key, "OnLeave")
+        end
+    end
+    S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP = before[1], before[2], before[3]
+    H.fire("UPDATE_BINDINGS")
+    H.flush()
+end)
+
 T.case("a locked key is not dragged or renamed", function()
     local key = T.key("keyboard", "Q")
     H.run_script(key, "OnMouseDown", "LeftButton")

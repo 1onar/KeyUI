@@ -131,12 +131,7 @@ function addon:AcquireKeyButton(device, index)
         return button
     end
 
-    local create_method = self["create_" .. device .. "_buttons"]
-    if type(create_method) ~= "function" then
-        return nil
-    end
-
-    button = create_method(self, index)
+    button = self:CreateKeyButton(device, index)
     pool[index] = button
 
     if self:IsPerformanceDebugEnabled() then
