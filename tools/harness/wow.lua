@@ -27,6 +27,26 @@ local BUILDS = {
     classic_era = { "1.15.9", "71313", "Dec 1 2026", 11509 },
 }
 local build = assert(BUILDS[H.flavor], "unknown KEYUI_FLAVOR " .. H.flavor)
+
+-- The game the client runs (Blizzard_FrameXMLBase/<game>/Constants.lua on the Classic
+-- clients, Blizzard_BNet on Retail). Forever is the game type "camelot" of the Mainline
+-- client: Blizzard_ProjectConstants/Camelot defines WOW_PROJECT_CAMELOT there and nowhere
+-- else.
+local PROJECTS = { retail = 1, forever = 18, mists = 19, anniversary = 5, classic_era = 2 }
+WOW_PROJECT_ID = PROJECTS[H.flavor]
+if H.flavor == "forever" then
+    WOW_PROJECT_CAMELOT = 18
+end
+
+-- Another interface number and game until the function it returns is called: for a
+-- scenario that loads VersionCompat.lua once more as a client the harness does not have.
+function H.set_client(interface, project_id, camelot)
+    local was = { build[4], WOW_PROJECT_ID, WOW_PROJECT_CAMELOT }
+    build[4], WOW_PROJECT_ID, WOW_PROJECT_CAMELOT = interface, project_id, camelot
+    return function()
+        build[4], WOW_PROJECT_ID, WOW_PROJECT_CAMELOT = was[1], was[2], was[3]
+    end
+end
 local MODERN = H.flavor == "retail" or H.flavor == "forever"
 H.modern = MODERN
 

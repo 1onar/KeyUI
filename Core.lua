@@ -75,8 +75,6 @@ local GetActionBarPage = (C_ActionBar and C_ActionBar.GetActionBarPage) or GetAc
 local GetBonusBarOffset = (C_ActionBar and C_ActionBar.GetBonusBarOffset) or GetBonusBarOffset
 
 do
-    local compat_build = (addon.VERSION and addon.VERSION.build) or select(4, GetBuildInfo()) or 0
-
     function addon.compat.is_addon_loaded(addon_name)
         if C_AddOns and C_AddOns.IsAddOnLoaded then
             local _, loaded = C_AddOns.IsAddOnLoaded(addon_name)
@@ -90,9 +88,7 @@ do
     function addon.compat.has_event(event_name)
         if event_name == "BINDINGS_LOADED" then
             -- BINDINGS_LOADED exists in Anniversary (2.5.x), Forever (1.60.x) and Retail (10+/11+/12+)
-            return (compat_build >= 20500 and compat_build < 30000)
-                or (compat_build >= 16000 and compat_build < 17000)
-                or compat_build >= 100000
+            return addon.VERSION.isAnniversary or addon.VERSION.isModern
         end
         return true
     end

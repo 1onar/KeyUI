@@ -103,16 +103,25 @@ All version detection is centralized in `VersionCompat.lua`. This module runs at
 addon.VERSION = {
     build = 120107,              -- Raw build number
     isRetail = true,             -- Build >= 100000
-    isForever = false,           -- Build 16000-17000 (WoW Forever)
+    isForever = false,           -- WOW_PROJECT_ID is WOW_PROJECT_CAMELOT, or Build 16000-17000
     isModern = true,             -- isRetail or isForever: the Mainline client family
     isClassic = false,           -- not isModern
-    isVanilla = false,           -- Build 11500-16000
-    isAnniversary = false,       -- Build 20500-30000
-    isMoP = false,               -- Build 50500-60000
+    isVanilla = false,           -- isClassic and Build 11500-16000
+    isAnniversary = false,       -- isClassic and Build 20500-30000
+    isMoP = false,               -- isClassic and Build 50500-60000
     USE_ATLAS = true,            -- Atlas API available (isModern)
     string = "Retail (Build 120107)"  -- Human-readable version
 }
 ```
+
+Forever is the game type `camelot` of the Mainline client. `Blizzard_ProjectConstants/Camelot/ProjectConstants.lua`
+is loaded only for that game type (`[AllowLoadGameType camelot]` in the TOC); it defines
+`WOW_PROJECT_CAMELOT = 18` and sets `WOW_PROJECT_ID` to it. On every other client, Retail
+included, `WOW_PROJECT_CAMELOT` is nil, so the test has to guard against `nil == nil`. The
+build window is the second way in and keeps Forever detected if the constants ever differ
+from the 1.60.1 source; the project id keeps it detected once the interface number leaves
+16000-17000. Neither has been checked in-game: `tools/harness/scenarios/client.lua` only
+pins the rule.
 
 ### How to Use in Code
 

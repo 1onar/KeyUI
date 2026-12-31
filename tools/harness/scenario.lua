@@ -39,7 +39,7 @@ toc:close()
 
 local scenario_name = scenario_path:match("([^/]+)%.lua$") or scenario_path
 local problems, current_case = 0, nil
-local T = { H = H, addon = addon, S = H.state }
+local T = { H = H, addon = addon, S = H.state, addon_dir = addon_dir }
 
 function T.problem(text)
     problems = problems + 1
