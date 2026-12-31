@@ -73,7 +73,7 @@ local stand_in = {
     -- Lua aliases and globals the client defines in C, or that KeyUI reaches only
     -- through _G[...]; the stand-in sets them like the client does.
     "tremove", "format", "strsplit", "strtrim", "WorldFrame", "IsModifiedClick", "IsSpellKnown",
-    "SPELLS", "UNBIND", "INTERFACE_LABEL", "ToggleAutoCastPetAction",
+    "SPELLS", "UNBIND", "INTERFACE_LABEL",
     "BINDING_HEADER_MOVEMENT", "BINDING_NAME_MOVEFORWARD", "ADDONS",
 }
 for _, list in ipairs({ wow.globals, wow.deprecated, libraries }) do

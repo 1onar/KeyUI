@@ -234,23 +234,9 @@ function addon:CreateStyledButton(parent, options)
     button._styledNormalTextures = { left, middle, right }
     button._styledHoverTextures = { hoverLeft, hoverMiddle, hoverRight }
 
-    function button:SetStyledText(newText)
-        newText = newText or ""
-        if button._styledText then
-            button._styledText:SetText(newText)
-        end
-        if button._styledHighlightText then
-            button._styledHighlightText:SetText(newText)
-        end
-    end
-
     button:HookScript("OnEnable", applyDisabledState)
     button:HookScript("OnDisable", applyDisabledState)
     applyDisabledState(button)
-
-    if type(options.onClick) == "function" then
-        button:SetScript("OnClick", options.onClick)
-    end
 
     return button
 end

@@ -1219,7 +1219,6 @@ function PickupMacro(name)
     if type(name) == "number" then name = H.state.macro_slots[name] end
     H.state.cursor = { kind = "macro", id = name, texture = H.state.macros[name] }
 end
-function ToggleAutoCastPetAction() end
 -- The pet bar: H.state.pet_actions[i] = { name, texture, is_token, spell_id }; nil without
 -- a pet. Forms and stances: H.state.forms[i] = { icon, active, castable, spell_id }.
 function PetHasActionBar() return H.state.pet_actions ~= nil end
@@ -1326,7 +1325,6 @@ C_ActionBar = {
         info.shouldReplaceNormalCooldown = loc ~= nil and loc.replaces == true
         return info
     end,
-    ToggleAutoCastPetAction = function() end,
 }
 if MODERN then
     C_ActionBar.PutActionInSlot = function(slot) PlaceAction(slot) end

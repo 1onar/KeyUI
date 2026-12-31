@@ -261,7 +261,6 @@ local CONTROLLER_ARTWORK = {
         height = 600,
         width = 920,
     },
-    -- "generic": coming soon
 }
 
 local CONTROLLER_MEDIA = "Interface\\AddOns\\KeyUI\\Media\\Frame\\Controller\\"
@@ -329,13 +328,6 @@ function addon:update_controller_image()
         return
     end
     addon:create_controller_image()
-end
-
-function addon:set_controller_system(system_type)
-    -- Set the controller system type
-    addon.controller_system = system_type
-    -- Update the controller image to match the new system type
-    addon:update_controller_image()
 end
 
 -- Takes the controller family (picture and key glyphs) from the layout in use. Call
@@ -441,12 +433,6 @@ function addon:discard_controller_changes()
     end
 end
 
-local modifier_keys = {
-    LALT = true, RALT = true,
-    LCTRL = true, RCTRL = true,
-    LSHIFT = true, RSHIFT = true,
-}
-
 -- This function updates the controller layout by creating, positioning, and resizing button frames based on the current configuration.
 function addon:generate_controller_key_frames()
     local active_count = 0
@@ -481,7 +467,6 @@ function addon:generate_controller_key_frames()
             -- Set the button position relative to the controller frame
             button:SetPoint("BOTTOM", addon.controller_frame, "BOTTOM", button_data[2], button_data[3])
             button.raw_key = button_data[1]
-            button.is_modifier = modifier_keys[button.raw_key] or false
 
             -- Determine the position of the short_key text based on the X-coordinate in button_data[2]
             button.short_key:ClearAllPoints()
@@ -702,7 +687,4 @@ function addon:generate_controller_layout(layout_name)
     keyui_settings.layout_current_controller[layout_name] = layout
     addon:SyncControllerSystem()
     keyui_settings.key_bind_settings_controller.currentboard = layout_name
-
-    -- Reload layouts
-    --addon:refresh_layouts()
 end

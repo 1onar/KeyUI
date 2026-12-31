@@ -587,13 +587,6 @@ function addon:create_controls()
     addon:RegisterFontString(controls_frame.shift_text, 1.0)
     controls_frame.shift_text:SetPoint("LEFT", controls_frame.shift_cb, "RIGHT", 4, 0)
 
-    -- Set the initial height based on expanded settings
-    if keyui_settings.controls_expanded == true then
-        controls_frame:SetHeight(CONTROL_HEIGHT_EXPANDED)
-    else
-        controls_frame:SetHeight(CONTROL_HEIGHT_COLLAPSED)
-    end
-
     -- Helper function to set visibility of all control checkboxes
     local function set_controls_visibility(visible)
         local controls = {
@@ -626,13 +619,12 @@ function addon:create_controls()
             controls_frame.expander_text:SetText(COLLAPSE_TEXT)
             controls_frame:SetHeight(CONTROL_HEIGHT_EXPANDED)
             set_controls_visibility(true)
-            controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
         else
             controls_frame.expander_text:SetText(EXPAND_TEXT)
             controls_frame:SetHeight(CONTROL_HEIGHT_COLLAPSED)
             set_controls_visibility(false)
-            controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
         end
+        controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
     end
 
     -- Create Text "Expander"
@@ -660,12 +652,7 @@ function addon:create_controls()
     controls_frame.divider_frame:SetPoint("BOTTOM", controls_frame.expander_text, "TOP", 0, 0)
     controls_frame.divider_frame:SetSize(330, 16)
 
-    -- Set initial expander position based on controls_expanded
-    if keyui_settings.controls_expanded then
-        controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
-    else
-        controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
-    end
+    controls_frame.expander_text:SetPoint("CENTER", controls_frame, "BOTTOM", 0, 30)
 
     -- Create the "Close" button
     controls_frame.close_button = addon:CreateCloseButton(controls_frame)
@@ -802,13 +789,6 @@ function addon:create_controls()
     -- Set OnShow behavior for controller tab button
     controls_frame.controller_button:SetScript("OnShow", function()
         adjust_button_width(controls_frame.controller_button, controls_frame:GetWidth())
-    end)
-
-    addon.controls_frame:SetScript("OnLoad", function()
-        addon:update_tab_visibility()
-
-        -- Function to handle layout selection based on the active control tab
-        addon:switch_layout_selector()
     end)
 
     addon.controls_frame:SetScript("OnShow", function()
@@ -1926,7 +1906,6 @@ function addon:select_keyboard_layout(layout)
 end
 
 function addon:select_custom_keyboard_layout(name, layout)
-    -- Logik zur Auswahl eines benutzerdefinierten Layouts
     if not addon.keyboard_locked or addon.keys_keyboard_edited then
         addon:discard_keyboard_changes()
     end
@@ -2063,7 +2042,6 @@ function addon:select_mouse_layout(layout)
 end
 
 function addon:select_custom_mouse_layout(name, layout)
-    -- Logik zur Auswahl eines benutzerdefinierten Layouts
     if not addon.mouse_locked or addon.keys_mouse_edited then
         addon:discard_mouse_changes()
     end
@@ -2199,7 +2177,6 @@ function addon:select_controller_layout(layout)
 end
 
 function addon:select_custom_controller_layout(name, layout)
-    -- Logik zur Auswahl eines benutzerdefinierten Layouts
     if not addon.controller_locked or addon.keys_controller_edited then
         addon:discard_controller_changes()
     end

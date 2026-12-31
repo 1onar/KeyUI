@@ -34,7 +34,7 @@ local API_COMPAT = {
     -- 12.0 cooldown "duration objects": opaque handles a Cooldown widget accepts even
     -- when the timings inside them are secret to addon (tainted) code.
     --
-    -- Presence alone is not the deciding factor: all four clients document these,
+    -- Presence alone is not the deciding factor: all five clients document these,
     -- so testing for them would put MoP, TBC and Era on the new path too. Only
     -- Retail 12.x actually hides timings from addons, and C_Secrets says so
     -- outright, so gate on that and leave Classic on the numeric path it has
@@ -308,16 +308,6 @@ end
 
 function addon:IsPerformanceDebugEnabled()
     return type(keyui_settings) == "table" and keyui_settings.performance_debug == true
-end
-
-function addon:DebugLog(prefix, message)
-    if not self:IsPerformanceDebugEnabled() then
-        return
-    end
-    if type(message) ~= "string" then
-        message = tostring(message)
-    end
-    print(("KeyUI[%s]: %s"):format(prefix or "debug", message))
 end
 
 function addon:AcquireKeyButton(device, index)
@@ -2274,17 +2264,17 @@ function addon:refresh_layouts()
 
     -- if the keyboard is locked and not edited we refresh the keyboard board holding the keys
     if addon.keyboard_locked ~= false and addon.keys_keyboard_edited ~= true then
-        addon:generate_keyboard_key_frames(keyui_settings.key_bind_settings_keyboard.currentboard)
+        addon:generate_keyboard_key_frames()
     end
 
     -- if the mouse is locked and not edited we refresh the mouse board holding the keys
     if addon.mouse_locked ~= false and addon.keys_mouse_edited ~= true then
-        addon:generate_mouse_key_frames(keyui_settings.key_bind_settings_mouse.currentboard)
+        addon:generate_mouse_key_frames()
     end
 
     -- if the controller is locked and not edited we refresh the controller board holding the keys
     if addon.controller_locked ~= false and addon.keys_controller_edited ~= true then
-        addon:generate_controller_key_frames(keyui_settings.key_bind_settings_controller.currentboard)
+        addon:generate_controller_key_frames()
     end
 
     -- The generators no longer apply click-through each; once covers all three devices.
@@ -2538,56 +2528,10 @@ function addon:ApplyEscClose()
     set_esc_close_enabled(addon.controller_image, enabled)
 end
 
--- Update the visual state of all toggle buttons across frames
-function addon:UpdateAllToggleVisuals()
-    local function update_visual(button, enabled, frame)
-        if not button then return end
-        if not button.LeftActive then return end
-        if enabled then
-            button.LeftActive:Show()
-            button.MiddleActive:Show()
-            button.RightActive:Show()
-            button.Left:Hide()
-            button.Middle:Hide()
-            button.Right:Hide()
-            button.LeftHighlight:Hide()
-            button.MiddleHighlight:Hide()
-            button.RightHighlight:Hide()
-            -- Only change alpha if buttons are not in faded state
-            if not (frame and frame._buttons_faded) then
-                button:SetAlpha(1)
-            end
-        else
-            button.LeftActive:Hide()
-            button.MiddleActive:Hide()
-            button.RightActive:Hide()
-            button.Left:Show()
-            button.Middle:Show()
-            button.Right:Show()
-            if not (frame and frame._buttons_faded) then
-                button:SetAlpha(0.5)
-            end
-        end
-    end
-
-    local frames = { addon.keyboard_frame, addon.mouse_image, addon.controller_frame }
-    for _, frame in ipairs(frames) do
-        if frame then
-            update_visual(frame.background_button, frame._bg_setting and keyui_settings[frame._bg_setting], frame)
-            update_visual(frame.esc_button, keyui_settings.close_on_esc, frame)
-            update_visual(frame.combat_button, addon:GetCombatMode() == "stay", frame)
-            update_visual(frame.lock_button, keyui_settings.position_locked, frame)
-            update_visual(frame.ghost_button, keyui_settings.click_through, frame)
-        end
-    end
-end
-
 -- The buttons on top of a device frame, by field name. Frames lack the ones they don't have.
 local FRAME_BUTTON_NAMES = {
     "close_button", "controls_button", "options_button",
     "menu_button",
-    "background_button", "esc_button", "combat_button",
-    "lock_button", "ghost_button"
 }
 
 local function get_frame_buttons_mode()
@@ -2645,11 +2589,6 @@ function addon:SetupButtonFade(frame)
     local function get_resting_alpha(name)
         if name == "menu_button" then return 1 end
         if name == "close_button" and frame == addon.mouse_image then return 1 end
-        if name == "background_button" and frame._bg_setting and keyui_settings[frame._bg_setting] then return 1 end
-        if name == "esc_button" and keyui_settings.close_on_esc then return 1 end
-        if name == "combat_button" and addon:GetCombatMode() == "stay" then return 1 end
-        if name == "lock_button" and keyui_settings.position_locked then return 1 end
-        if name == "ghost_button" and keyui_settings.click_through then return 1 end
         if name == "controls_button" and addon.controls_frame and addon.controls_frame:IsVisible() then return 1 end
         return 0.5
     end
@@ -2760,177 +2699,6 @@ function addon:SetupButtonFade(frame)
     end
 end
 
--- Create all left-side toggle buttons on a visualization frame
--- use_bottom_tabs: if true, creates PanelTabButtonTemplate (bottom tabs) instead of PanelTopTabButtonTemplate (top tabs)
--- bg_setting: the keyui_settings key for this frame's background toggle (e.g. "show_keyboard_background")
-function addon:CreateLockToggleButtons(frame, frame_level, custom_font, use_bottom_tabs, bg_setting)
-    local USE_ATLAS = addon.VERSION.USE_ATLAS
-
-    -- Store the bg_setting on the frame for use by SetupButtonFade/UpdateAllToggleVisuals
-    frame._bg_setting = bg_setting
-
-    local function toggle_textures(button, showInactive)
-        if not button.LeftActive then return end
-        if showInactive then
-            button.LeftActive:Hide()
-            button.MiddleActive:Hide()
-            button.RightActive:Hide()
-            button.Left:Show()
-            button.Middle:Show()
-            button.Right:Show()
-        else
-            button.LeftActive:Show()
-            button.MiddleActive:Show()
-            button.RightActive:Show()
-            button.Left:Hide()
-            button.Middle:Hide()
-            button.Right:Hide()
-            button.LeftHighlight:Hide()
-            button.MiddleHighlight:Hide()
-            button.RightHighlight:Hide()
-        end
-    end
-
-    -- Text anchor depends on tab style
-    local text_anchor = use_bottom_tabs and "CENTER" or "BOTTOM"
-    local text_offset_y = use_bottom_tabs and 0 or 4
-
-    -- Helper: create a single toggle button and set up common properties
-    local function create_toggle_button(field_name, label, tooltip_title, tooltip_desc, is_active_fn, on_click_fn, prev_button)
-        local button
-        if use_bottom_tabs then
-            if USE_ATLAS then
-                button = CreateFrame("Button", nil, frame, "PanelTabButtonTemplate")
-            else
-                button = addon:CreateTabButton(frame)
-            end
-        else
-            if USE_ATLAS then
-                button = CreateFrame("Button", nil, frame, "PanelTopTabButtonTemplate")
-            else
-                button = addon:CreateTopTabButton(frame)
-            end
-        end
-
-        -- Positioning: first button anchors to frame, subsequent chain from previous
-        if prev_button then
-            button:SetPoint("BOTTOMLEFT", prev_button, "BOTTOMRIGHT", 4, 0)
-        elseif not use_bottom_tabs then
-            button:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 8, 0)
-        end
-
-        button:SetFrameLevel(frame_level - 1)
-        button:SetText(label)
-        button:SetNormalFontObject(custom_font)
-        button:SetHighlightFontObject(custom_font)
-        button:SetDisabledFontObject(custom_font)
-
-        local fontString = button:GetFontString()
-        fontString:ClearAllPoints()
-        fontString:SetPoint(text_anchor, button, text_anchor, 0, text_offset_y)
-        fontString:SetTextColor(1, 1, 1)
-
-        -- Initial inactive state
-        toggle_textures(button, true)
-        button:SetAlpha(0.5)
-
-        button:SetScript("OnEnter", function(self)
-            self:SetAlpha(1)
-            toggle_textures(self, false)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip_SetTitle(GameTooltip, tooltip_title)
-            GameTooltip_AddNormalLine(GameTooltip, tooltip_desc, true)
-            GameTooltip:Show()
-        end)
-
-        button:SetScript("OnLeave", function(self)
-            GameTooltip:Hide()
-            if is_active_fn() then
-                return
-            end
-            self:SetAlpha(0.5)
-            toggle_textures(self, true)
-        end)
-
-        button:SetScript("OnClick", on_click_fn)
-
-        frame[field_name] = button
-        return button
-    end
-
-    -- 1. Background button (frame-specific setting)
-    local bg_btn = create_toggle_button(
-        "background_button", "Background",
-        "Background", "Show or hide the frame background",
-        function() return keyui_settings[bg_setting] end,
-        function()
-            keyui_settings[bg_setting] = not keyui_settings[bg_setting]
-            addon:ApplyFrameBackgrounds()
-            addon:UpdateAllToggleVisuals()
-        end,
-        nil -- first button, anchored to frame
-    )
-
-    -- 2. ESC button (global setting)
-    local esc_btn = create_toggle_button(
-        "esc_button", "ESC",
-        "ESC", "Close windows with the ESC key",
-        function() return keyui_settings.close_on_esc end,
-        function()
-            keyui_settings.close_on_esc = not keyui_settings.close_on_esc
-            addon:ApplyEscClose()
-            addon:UpdateAllToggleVisuals()
-        end,
-        bg_btn
-    )
-
-    -- 3. Combat button (global setting)
-    local combat_btn = create_toggle_button(
-        "combat_button", "Combat",
-        "Combat", "Stay open during combat",
-        function() return keyui_settings.stay_open_in_combat end,
-        function()
-            keyui_settings.stay_open_in_combat = not keyui_settings.stay_open_in_combat
-            addon:UpdateAllToggleVisuals()
-        end,
-        esc_btn
-    )
-
-    -- 4. Lock button (global setting)
-    local lock_btn = create_toggle_button(
-        "lock_button", "Lock",
-        "Lock", "Lock frame positions to prevent accidental movement",
-        function() return keyui_settings.position_locked end,
-        function()
-            keyui_settings.position_locked = not keyui_settings.position_locked
-            -- Disable ghost mode when unlocking
-            if not keyui_settings.position_locked then
-                keyui_settings.click_through = false
-                addon:ApplyClickThrough()
-            end
-            addon:UpdateAllToggleVisuals()
-        end,
-        combat_btn
-    )
-
-    -- 5. Ghost button (global setting, requires Lock)
-    create_toggle_button(
-        "ghost_button", "Ghost",
-        "Ghost", "Make visualization frames click-through (requires Lock)",
-        function() return keyui_settings.click_through end,
-        function()
-            if not keyui_settings.position_locked then return end
-            keyui_settings.click_through = not keyui_settings.click_through
-            addon:ApplyClickThrough()
-            addon:UpdateAllToggleVisuals()
-        end,
-        lock_btn
-    )
-
-    -- Set initial visuals
-    addon:UpdateAllToggleVisuals()
-end
-
 -- The frame_buttons modes in menu order: value, label, description.
 addon.FRAME_BUTTON_MODE_OPTIONS = {
     { "transparent", "Transparent", "Faded while the pointer is away from the frame" },
@@ -3024,7 +2792,6 @@ function addon:SetCombatMode(mode)
     elseif suspension and suspension.held_by_mode then
         addon:SetSuspensionHeld(false)
     end
-    addon:UpdateAllToggleVisuals()
 end
 
 -- Builds the entries of a device frame's arrow-up menu: Background (plus Fill Gaps on the
@@ -3045,7 +2812,6 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
         function()
             keyui_settings[bg_setting] = not keyui_settings[bg_setting]
             addon:ApplyFrameBackgrounds()
-            addon:UpdateAllToggleVisuals()
         end), "Background", bg_description)
 
     if bg_setting == "show_keyboard_background" then
@@ -3062,7 +2828,6 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
         function()
             keyui_settings.close_on_esc = not keyui_settings.close_on_esc
             addon:ApplyEscClose()
-            addon:UpdateAllToggleVisuals()
         end), "ESC", "Close windows with the ESC key")
 
     local combat = rootDescription:CreateButton("Combat")
@@ -3084,7 +2849,6 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
                 keyui_settings.click_through = false
                 addon:ApplyClickThrough()
             end
-            addon:UpdateAllToggleVisuals()
         end), "Lock", "Lock frame positions to prevent accidental movement")
 
     add_tooltip(rootDescription:CreateCheckbox("Ghost",
@@ -3093,7 +2857,6 @@ function addon:BuildFrameMenu(rootDescription, bg_setting, bg_description)
             if not keyui_settings.position_locked then return end
             keyui_settings.click_through = not keyui_settings.click_through
             addon:ApplyClickThrough()
-            addon:UpdateAllToggleVisuals()
         end), "Ghost", "Make visualization frames click-through (requires Lock)")
 
     if bg_setting == "show_keyboard_background" then
@@ -5266,7 +5029,7 @@ local function clique_entry_label(entry)
     elseif entry.type == "target" then
         return TARGET or "Target"
     elseif entry.type == "menu" then
-        -- No MENU global exists in any of the four clients' GlobalStrings, so this
+        -- No MENU global exists in any of the five clients' GlobalStrings, so this
         -- was always the literal anyway.
         return "Menu"
     end

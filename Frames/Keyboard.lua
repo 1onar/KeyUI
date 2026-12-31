@@ -397,47 +397,6 @@ function addon:discard_keyboard_changes()
     end
 end
 
--- Recalculates the keyboard frame size based on visible keys
--- Called after deleting a key to immediately adjust the background
-function addon:recalculate_keyboard_frame_size()
-    if not addon.keyboard_frame or not addon.keys_keyboard then return end
-
-    local max_horizontal_extent = 0
-    local max_vertical_extent = 0
-
-    for _, button in ipairs(addon.keys_keyboard) do
-        if button:IsVisible() then
-            local left = button:GetLeft() - addon.keyboard_frame:GetLeft()
-            local top = button:GetTop() - addon.keyboard_frame:GetTop()
-            local width = button:GetWidth()
-            local height = button:GetHeight()
-
-            if left + width > max_horizontal_extent then
-                max_horizontal_extent = left + width
-            end
-            if top - height < max_vertical_extent then
-                max_vertical_extent = top - height
-            end
-        end
-    end
-
-    if max_horizontal_extent > 0 then
-        addon.keyboard_frame:SetWidth(max_horizontal_extent + 6)
-        addon.keyboard_frame:SetHeight(math.abs(max_vertical_extent) + 6)
-
-        -- Also update the edit frame if it exists
-        if addon.keyboard_frame.edit_frame then
-            addon.keyboard_frame.edit_frame:SetSize(addon.keyboard_frame:GetWidth(), addon.keyboard_frame:GetHeight())
-        end
-    end
-end
-
-local modifier_keys = {
-    LALT = true, RALT = true,
-    LCTRL = true, RCTRL = true,
-    LSHIFT = true, RSHIFT = true,
-}
-
 -- Layouts saved before issue #83 was fixed can hold the 30x30 of a movement arrow as the
 -- icon size of a full-size key. Such a key gets the icon a key of its size has by
 -- default (side minus 10: 50 on a 60 key). The built-in layouts use 30x30 icons only on
@@ -504,7 +463,6 @@ function addon:generate_keyboard_key_frames()
                 button:ClearAllPoints()
                 button:SetPoint("TOPLEFT", addon.keyboard_frame, "TOPLEFT", offset_x, offset_y)
                 button.raw_key = key_label
-                button.is_modifier = modifier_keys[button.raw_key] or false
                 button:Show()
                 -- A key that was already shown gets no OnShow; sync its gap fill here.
                 addon:UpdateGapFill(button)
@@ -748,7 +706,4 @@ function addon:generate_keyboard_layout(layout_name)
     wipe(keyui_settings.layout_current_keyboard)
     keyui_settings.layout_current_keyboard[layout_name] = layout
     keyui_settings.key_bind_settings_keyboard.currentboard = layout_name
-
-    -- Reload layouts
-    --addon:refresh_layouts()
 end

@@ -79,9 +79,6 @@ function addon:create_mouse_image()
     mouse_image.menu_button = addon:CreateArrowUpButton(mouse_image)
     mouse_image.menu_button:SetPoint("TOPRIGHT", mouse_image.close_button, "TOPLEFT", -2, 0)
 
-    -- Store the bg_setting on the frame for UpdateAllToggleVisuals compatibility
-    mouse_image._bg_setting = "show_mouse_graphic"
-
     -- Open context menu above the button
     mouse_image.menu_button:SetScript("OnClick", function(self)
         addon:OpenFrameMenu(self, mouse_image, function(_, rootDescription)
@@ -208,12 +205,6 @@ function addon:discard_mouse_changes()
     end
 end
 
-local modifier_keys = {
-    LALT = true, RALT = true,
-    LCTRL = true, RCTRL = true,
-    LSHIFT = true, RSHIFT = true,
-}
-
 function addon:generate_mouse_key_frames()
     local active_count = 0
 
@@ -249,7 +240,6 @@ function addon:generate_mouse_key_frames()
             -- exactly as wide as the frame.
             button:SetPoint("TOPLEFT", addon.mouse_frame, "TOPLEFT", button_data[2], button_data[3])
             button.raw_key = button_data[1]
-            button.is_modifier = modifier_keys[button.raw_key] or false
             button:Show()
         end
     end
@@ -451,7 +441,4 @@ function addon:generate_mouse_layout(layout_name)
     wipe(keyui_settings.layout_current_mouse)
     keyui_settings.layout_current_mouse[layout_name] = layout
     keyui_settings.key_bind_settings_mouse.currentboard = layout_name
-
-    -- Reload layouts
-    --addon:refresh_layouts()
 end

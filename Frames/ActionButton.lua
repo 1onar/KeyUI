@@ -550,8 +550,8 @@ local function KeyUI_ShouldDowngradeAlert(spellID)
     return false
 end
 
--- ActionButtonSpellAlertTemplate is defined on all four supported clients (checked
--- against the 12.1.5, 5.5.4, 2.5.6 and 1.15.9 interface dumps), so probe for it
+-- ActionButtonSpellAlertTemplate is defined on all five supported clients (checked
+-- against the interface dumps), so probe for it
 -- instead of branching on the build. The globals this used to fall back to on
 -- Classic Era, ActionButton_ShowOverlayGlow and ActionButton_HideOverlayGlow, are
 -- defined in none of them -- that branch raised instead of drawing a glow.
@@ -577,8 +577,8 @@ local function fit_proc_glow(button)
     end
 end
 
--- Show proc glow on button. useAltGlow=true → ProcAltGlow (dezenter Rahmen),
--- useAltGlow=false → volle Burst-Animation (OneButton-Atlas für Assist-Buttons).
+-- Show proc glow on button. useAltGlow=true → ProcAltGlow (the quiet ring),
+-- useAltGlow=false → the full burst animation (OneButton atlas for assist buttons).
 function addon:ShowButtonProcGlow(button, useAltGlow)
     if has_spell_alert_template() then
         if useAltGlow then
@@ -790,7 +790,7 @@ function addon:UpdateButtonPetAutoCast(button)
         -- The rotating "ants" are a separate texture inside AutoCastOverlayTemplate and
         -- start hidden; showing the frame alone leaves autocast-on indistinguishable from
         -- autocast-off. AutoCastOverlayMixin:ShowAutoCastEnabled drives it and exists on
-        -- all four clients. The AutoCastShine_AutoCastStart/Stop globals this used to call
+        -- all five clients. The AutoCastShine_AutoCastStart/Stop globals this used to call
         -- exist on none of them, so the shine never ran.
         if overlay.ShowAutoCastEnabled then
             overlay:ShowAutoCastEnabled(enabled and true or false)
@@ -804,15 +804,6 @@ function addon:refresh_pet_autocast()
     for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonPetAutoCast(b) end
     for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonPetAutoCast(b) end
     for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonPetAutoCast(b) end
-end
-
--- Pet auto-cast toggle on right-click (when in locked mode with an active slot).
-function addon:ToggleButtonPetAutoCast(button)
-    if not button.active_slot then return end
-    if C_ActionBar and C_ActionBar.ToggleAutoCastPetAction then
-        -- In C_ActionBar on all five clients; no client has the bare global any more.
-        C_ActionBar.ToggleAutoCastPetAction(button.active_slot)
-    end
 end
 
 -- ---------------------------------------------------------------------------
