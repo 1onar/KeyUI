@@ -62,6 +62,7 @@ files["Mappings.lua"] = { read_globals = action_buttons }
 -- runtime checks (COMPATIBILITY.md, "Deprecated names"). Anywhere else they are an error.
 local deprecated_fallbacks = { read_globals = wow.deprecated }
 files["Core.lua"] = deprecated_fallbacks
+files["Core/Overlays.lua"] = deprecated_fallbacks
 files["Frames/ActionButton.lua"] = deprecated_fallbacks
 
 -- The headless harness: wow.lua is the stand-in client and sets the WoW globals it
