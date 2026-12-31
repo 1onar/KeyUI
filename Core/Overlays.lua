@@ -211,28 +211,12 @@ function addon:refresh_cooldowns()
         addon:clear_all_cooldowns()
         return
     end
-    for _, button in ipairs(addon.keys_keyboard) do
-        addon:UpdateButtonCooldown(button)
-    end
-    for _, button in ipairs(addon.keys_mouse) do
-        addon:UpdateButtonCooldown(button)
-    end
-    for _, button in ipairs(addon.keys_controller) do
-        addon:UpdateButtonCooldown(button)
-    end
+    addon:ForEachKey("UpdateButtonCooldown")
 end
 
 -- Clears all cooldown overlays on all buttons.
 function addon:clear_all_cooldowns()
-    for _, button in ipairs(addon.keys_keyboard) do
-        addon:ClearButtonCooldown(button)
-    end
-    for _, button in ipairs(addon.keys_mouse) do
-        addon:ClearButtonCooldown(button)
-    end
-    for _, button in ipairs(addon.keys_controller) do
-        addon:ClearButtonCooldown(button)
-    end
+    addon:ForEachKey("ClearButtonCooldown")
 end
 
 -- ── Usable State ─────────────────────────────────────────────────────────────
@@ -258,15 +242,15 @@ function addon:UpdateButtonUsable(button)
 end
 
 function addon:refresh_usable()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonUsable(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonUsable(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonUsable(b) end
+    addon:ForEachKey("UpdateButtonUsable")
+end
+
+local function clear_usable(button)
+    button.icon:SetVertexColor(1, 1, 1)
 end
 
 function addon:clear_all_usable()
-    for _, b in ipairs(addon.keys_keyboard)    do b.icon:SetVertexColor(1, 1, 1) end
-    for _, b in ipairs(addon.keys_mouse)       do b.icon:SetVertexColor(1, 1, 1) end
-    for _, b in ipairs(addon.keys_controller)  do b.icon:SetVertexColor(1, 1, 1) end
+    addon:ForEachKey(clear_usable)
 end
 
 -- ── Stack / Charge Counter ────────────────────────────────────────────────────
@@ -300,15 +284,17 @@ function addon:UpdateButtonCount(button)
 end
 
 function addon:refresh_counts()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonCount(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonCount(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonCount(b) end
+    addon:ForEachKey("UpdateButtonCount")
+end
+
+local function clear_count(button)
+    if button.count_text then
+        button.count_text:SetText("")
+    end
 end
 
 function addon:clear_all_counts()
-    for _, b in ipairs(addon.keys_keyboard)    do if b.count_text then b.count_text:SetText("") end end
-    for _, b in ipairs(addon.keys_mouse)       do if b.count_text then b.count_text:SetText("") end end
-    for _, b in ipairs(addon.keys_controller)  do if b.count_text then b.count_text:SetText("") end end
+    addon:ForEachKey(clear_count)
 end
 
 -- ── Range Indicator ───────────────────────────────────────────────────────────
@@ -349,15 +335,17 @@ function addon:UpdateButtonRange(button)
 end
 
 function addon:refresh_range()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonRange(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonRange(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonRange(b) end
+    addon:ForEachKey("UpdateButtonRange")
+end
+
+local function clear_range(button)
+    if button.short_key then
+        addon.set_range_color(button, false)
+    end
 end
 
 function addon:clear_all_range()
-    for _, b in ipairs(addon.keys_keyboard)    do if b.short_key then addon.set_range_color(b, false) end end
-    for _, b in ipairs(addon.keys_mouse)       do if b.short_key then addon.set_range_color(b, false) end end
-    for _, b in ipairs(addon.keys_controller)  do if b.short_key then addon.set_range_color(b, false) end end
+    addon:ForEachKey(clear_range)
 end
 
 -- Shows or hides the Assisted Combat (Single-Button Assistant) indicator on a KeyUI button
@@ -394,6 +382,12 @@ function addon:update_assisted_combat_indicator(button, slot)
     end
 end
 
+local function set_assist_texture(button, atlasName, file, uv)
+    if button.assisted_combat_overlay and button.assisted_combat_clip and button.assisted_combat_clip:IsShown() then
+        addon:SetTexture(button.assisted_combat_overlay, atlasName, file, uv)
+    end
+end
+
 -- Update the Assist-Overlay texture to Active (rotating) in combat, Inactive outside.
 function addon:refresh_assist_overlays()
     if not C_ActionBar or not C_ActionBar.IsAssistedCombatAction then return end
@@ -402,14 +396,5 @@ function addon:refresh_assist_overlays()
     local uv = inCombat and {0.905273, 0.967773, 0.0444336, 0.0756836}
                          or {0.905273, 0.967773, 0.0766602, 0.10791}
     local file = "Interface\\AddOns\\KeyUI\\Media\\Atlas\\CombatAssistantSingleButton"
-    local function update(list)
-        for _, b in ipairs(list) do
-            if b.assisted_combat_overlay and b.assisted_combat_clip and b.assisted_combat_clip:IsShown() then
-                addon:SetTexture(b.assisted_combat_overlay, atlasName, file, uv)
-            end
-        end
-    end
-    update(addon.keys_keyboard)
-    update(addon.keys_mouse)
-    update(addon.keys_controller)
+    addon:ForEachKey(set_assist_texture, false, atlasName, file, uv)
 end

@@ -528,16 +528,12 @@ end
 
 function addon:refresh_charge_cooldowns()
     if not keyui_settings.show_actionbar_mode then return end
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonChargeCooldown(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonChargeCooldown(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonChargeCooldown(b) end
+    addon:ForEachKey("UpdateButtonChargeCooldown")
 end
 
 function addon:refresh_loc_cooldowns()
     if not keyui_settings.show_actionbar_mode then return end
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonLoCCooldown(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonLoCCooldown(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonLoCCooldown(b) end
+    addon:ForEachKey("UpdateButtonLoCCooldown")
 end
 
 -- ---------------------------------------------------------------------------
@@ -576,9 +572,7 @@ function addon:UpdateButtonFlash(button)
 end
 
 function addon:refresh_flash()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonFlash(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonFlash(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonFlash(b) end
+    addon:ForEachKey("UpdateButtonFlash")
 end
 
 -- OnUpdate ticker that toggles the flash texture at FLASH_CYCLE intervals.
@@ -587,6 +581,16 @@ end
 do
     local flashTime = 0
     local flashOn   = false
+    local function set_flash(button, on)
+        if button.flashing and button.flash_texture then
+            if on then
+                button.flash_texture:Show()
+            else
+                button.flash_texture:Hide()
+            end
+        end
+    end
+
     local flashFrame = CreateFrame("Frame")
     flashFrame:Hide()
     addon.flash_frame = flashFrame
@@ -601,20 +605,7 @@ do
         flashTime = 0
         flashOn = not flashOn
 
-        local function tick(list)
-            for _, b in ipairs(list) do
-                if b.flashing and b.flash_texture then
-                    if flashOn then
-                        b.flash_texture:Show()
-                    else
-                        b.flash_texture:Hide()
-                    end
-                end
-            end
-        end
-        tick(addon.keys_keyboard)
-        tick(addon.keys_mouse)
-        tick(addon.keys_controller)
+        addon:ForEachKey(set_flash, false, flashOn)
     end)
 end
 
@@ -647,9 +638,7 @@ function addon:UpdateButtonEquipped(button)
 end
 
 function addon:refresh_equipped()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonEquipped(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonEquipped(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonEquipped(b) end
+    addon:ForEachKey("UpdateButtonEquipped")
 end
 
 -- ---------------------------------------------------------------------------
@@ -821,64 +810,59 @@ function addon:UpdateButtonProcGlow(button)
     button.proc_glow_slot = button.active_slot
 end
 
--- Called when SPELL_ACTIVATION_OVERLAY_GLOW_SHOW fires with a spellID.
-function addon:HandleProcGlowShow(spellID)
-    if not keyui_settings.show_actionbar_mode or not keyui_settings.show_proc_glow then return end
-    local downgrade = KeyUI_ShouldDowngradeAlert(spellID)
-    local function check(list)
-        for _, b in ipairs(list) do
-            if b.active_slot and HasAction and HasAction(b.active_slot) then
-                -- Identify assist buttons first; they need a different trigger condition.
-                local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
-                                 C_ActionBar.IsAssistedCombatAction(b.active_slot)
-                if isAssist then
-                    -- downgrade=true means: assist is active AND spellID is in the rotation.
-                    -- The assist button IS showing that rotation spell → show full burst on it.
-                    -- (GetActionInfo on assist slots returns nil, so we can't match by spellID.)
-                    if downgrade then
-                        addon:ShowButtonProcGlow(b, false)  -- assist: always full burst
-                        b.proc_glow_slot = b.active_slot
-                    end
-                else
-                    local atype, aid = GetActionInfo(b.active_slot)
-                    if (atype == "spell" or atype == "macro") and aid == spellID then
-                        addon:ShowButtonProcGlow(b, downgrade)
-                        b.proc_glow_slot = b.active_slot
-                    end
-                end
+-- A proc on `spellID` came up: lights the key if it shows that spell.
+local function show_proc_glow_for_spell(b, spellID, downgrade)
+    if b.active_slot and HasAction and HasAction(b.active_slot) then
+        -- Identify assist buttons first; they need a different trigger condition.
+        local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
+                         C_ActionBar.IsAssistedCombatAction(b.active_slot)
+        if isAssist then
+            -- downgrade=true means: assist is active AND spellID is in the rotation.
+            -- The assist button IS showing that rotation spell → show full burst on it.
+            -- (GetActionInfo on assist slots returns nil, so we can't match by spellID.)
+            if downgrade then
+                addon:ShowButtonProcGlow(b, false)  -- assist: always full burst
+                b.proc_glow_slot = b.active_slot
+            end
+        else
+            local atype, aid = GetActionInfo(b.active_slot)
+            if (atype == "spell" or atype == "macro") and aid == spellID then
+                addon:ShowButtonProcGlow(b, downgrade)
+                b.proc_glow_slot = b.active_slot
             end
         end
     end
-    check(addon.keys_keyboard)
-    check(addon.keys_mouse)
-    check(addon.keys_controller)
+end
+
+-- Called when SPELL_ACTIVATION_OVERLAY_GLOW_SHOW fires with a spellID.
+function addon:HandleProcGlowShow(spellID)
+    if not keyui_settings.show_actionbar_mode or not keyui_settings.show_proc_glow then return end
+    addon:ForEachKey(show_proc_glow_for_spell, false, spellID, KeyUI_ShouldDowngradeAlert(spellID))
+end
+
+-- The proc on `spellID` is over: takes the glow off the key that shows that spell.
+local function hide_proc_glow_for_spell(b, spellID)
+    if b.active_slot then
+        local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
+                         C_ActionBar.IsAssistedCombatAction(b.active_slot)
+        if isAssist then
+            -- Mirror the show-logic: hide when downgrade=true (assist active + rotation spell)
+            local downgrade = KeyUI_ShouldDowngradeAlert(spellID)
+            if downgrade then
+                addon:HideButtonProcGlow(b)
+            end
+        else
+            local atype, aid = GetActionInfo(b.active_slot)
+            if (atype == "spell" or atype == "macro") and aid == spellID then
+                addon:HideButtonProcGlow(b)
+            end
+        end
+    end
 end
 
 -- Called when SPELL_ACTIVATION_OVERLAY_GLOW_HIDE fires with a spellID.
 function addon:HandleProcGlowHide(spellID)
-    local function check(list)
-        for _, b in ipairs(list) do
-            if b.active_slot then
-                local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
-                                 C_ActionBar.IsAssistedCombatAction(b.active_slot)
-                if isAssist then
-                    -- Mirror the show-logic: hide when downgrade=true (assist active + rotation spell)
-                    local downgrade = KeyUI_ShouldDowngradeAlert(spellID)
-                    if downgrade then
-                        addon:HideButtonProcGlow(b)
-                    end
-                else
-                    local atype, aid = GetActionInfo(b.active_slot)
-                    if (atype == "spell" or atype == "macro") and aid == spellID then
-                        addon:HideButtonProcGlow(b)
-                    end
-                end
-            end
-        end
-    end
-    check(addon.keys_keyboard)
-    check(addon.keys_mouse)
-    check(addon.keys_controller)
+    addon:ForEachKey(hide_proc_glow_for_spell, false, spellID)
 end
 
 -- ---------------------------------------------------------------------------
@@ -922,9 +906,7 @@ function addon:UpdateButtonPetAutoCast(button)
 end
 
 function addon:refresh_pet_autocast()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonPetAutoCast(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonPetAutoCast(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonPetAutoCast(b) end
+    addon:ForEachKey("UpdateButtonPetAutoCast")
 end
 
 -- ---------------------------------------------------------------------------
@@ -944,7 +926,5 @@ end
 
 -- For "Action Bar Mode": each update hides its overlay while the mode is off.
 function addon:refresh_overlays()
-    for _, b in ipairs(addon.keys_keyboard)    do addon:UpdateButtonOverlays(b) end
-    for _, b in ipairs(addon.keys_mouse)       do addon:UpdateButtonOverlays(b) end
-    for _, b in ipairs(addon.keys_controller)  do addon:UpdateButtonOverlays(b) end
+    addon:ForEachKey("UpdateButtonOverlays")
 end

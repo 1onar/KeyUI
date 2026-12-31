@@ -353,28 +353,9 @@ function addon:IconBecameAvailable(button)
     return false
 end
 
-local function refresh_collection_icons(collection)
-    local rebuilt = 0
-    for i = 1, #collection do
-        if refresh_button_icon(collection[i]) then
-            rebuilt = rebuilt + 1
-        end
-    end
-    return rebuilt
-end
-
 -- Returns how many keys had to be rebuilt because their slot moved.
 function addon:refresh_icons()
-    local rebuilt = 0
-    if addon.is_keyboard_visible ~= false then
-        rebuilt = rebuilt + refresh_collection_icons(addon.keys_keyboard)
-    end
-    if addon.is_mouse_visible ~= false then
-        rebuilt = rebuilt + refresh_collection_icons(addon.keys_mouse)
-    end
-    if addon.is_controller_visible ~= false then
-        rebuilt = rebuilt + refresh_collection_icons(addon.keys_controller)
-    end
+    local rebuilt = addon:ForEachKey(refresh_button_icon, true)
     if rebuilt > 0 then
         addon:MarkSecureAttributesDirty()
     end
@@ -646,27 +627,8 @@ function addon:refresh_keys()
 
     local perf_start = get_perf_timestamp()
 
-    -- if the keyboard is visible we create the keys
-    if addon.is_keyboard_visible ~= false then -- true
-        -- Set the keys
-        for i = 1, #addon.keys_keyboard do
-            addon:set_key(addon.keys_keyboard[i])
-        end
-    end
-
-    -- if the mouse is visible we create the keys
-    if addon.is_mouse_visible ~= false then -- true
-        for j = 1, #addon.keys_mouse do
-            addon:set_key(addon.keys_mouse[j])
-        end
-    end
-
-    -- if the controller is visible we create the keys
-    if addon.is_controller_visible ~= false then -- true
-        for k = 1, #addon.keys_controller do
-            addon:set_key(addon.keys_controller[k])
-        end
-    end
+    -- The keys of the devices on screen
+    addon:ForEachKey("set_key", true)
 
     if perf_start then
         local perf_end = get_perf_timestamp()
@@ -676,81 +638,74 @@ function addon:refresh_keys()
     end
 end
 
-local function refresh_modifier_layer_for_collection(collection)
-    if type(collection) ~= "table" then
-        return 0
-    end
+-- Brings one key in line with the binding it has now. Returns whether what the key shows
+-- changed.
+local function refresh_modifier_layer(button)
+    local changed = false
+    local old_binding = button.binding or ""
+    local new_binding = addon:get_binding(button.raw_key) or ""
 
-    local changed_count = 0
-    for i = 1, #collection do
-        local button = collection[i]
-        if button then
-            local old_binding = button.binding or ""
-            local new_binding = addon:get_binding(button.raw_key) or ""
+    if old_binding ~= new_binding then
+        addon:set_key(button)
+        changed = true
+    else
+        button.binding = new_binding
 
-            if old_binding ~= new_binding then
-                addon:set_key(button)
-                changed_count = changed_count + 1
-            else
-                button.binding = new_binding
+        if new_binding == "" then
+            button.highlight:Hide()
+            button.readable_binding:Hide()
+            button.readable_binding:SetText("")
 
-                if new_binding == "" then
-                    button.highlight:Hide()
-                    button.readable_binding:Hide()
-                    button.readable_binding:SetText("")
+            -- A Clique key looks empty in both layers, so the comparison above
+            -- takes this branch and the key would keep the previous layer's icon
+            -- while losing its label. Redraw it from the modifier layer we are
+            -- switching to, exactly as addon:set_key does.
+            -- apply_clique_binding sets a spellid for spell entries but never
+            -- clears one, so drop the previous layer's before asking again.
+            local old_spellid = button.spellid
+            button.spellid = nil
+            button.icon:SetTexture(nil)
+            button.icon:Hide()
+            local clique_shown = addon:apply_clique_binding(
+                button, addon.current_modifier_string .. (button.raw_key or ""))
 
-                    -- A Clique key looks empty in both layers, so the comparison above
-                    -- takes this branch and the key would keep the previous layer's icon
-                    -- while losing its label. Redraw it from the modifier layer we are
-                    -- switching to, exactly as addon:set_key does.
-                    -- apply_clique_binding sets a spellid for spell entries but never
-                    -- clears one, so drop the previous layer's before asking again.
-                    local old_spellid = button.spellid
-                    button.spellid = nil
-                    button.icon:SetTexture(nil)
-                    button.icon:Hide()
-                    local clique_shown = addon:apply_clique_binding(
-                        button, addon.current_modifier_string .. (button.raw_key or ""))
+            if not clique_shown and keyui_settings.show_empty_binds then
+                addon:update_empty_binds(button)
+            end
 
-                    if not clique_shown and keyui_settings.show_empty_binds then
-                        addon:update_empty_binds(button)
-                    end
+            addon:UpdateButtonCooldown(button)
+            -- The tooltip reads spellid; counting the key as changed lets the
+            -- caller redraw it if this is the hovered one.
+            if button.spellid ~= old_spellid then
+                changed = true
+            end
 
-                    addon:UpdateButtonCooldown(button)
-                    -- The tooltip reads spellid; counting the key as changed lets the
-                    -- caller redraw it if this is the hovered one.
-                    if button.spellid ~= old_spellid then
-                        changed_count = changed_count + 1
-                    end
-
-                    if keyui_settings.listen_to_modifier == true then
-                        if IsLeftAltKeyDown() and button.raw_key == "LALT" then
-                            highlight_modifier_button(button)
-                        end
-                        if IsRightAltKeyDown() and button.raw_key == "RALT" then
-                            highlight_modifier_button(button)
-                        end
-                        if IsLeftControlKeyDown() and button.raw_key == "LCTRL" then
-                            highlight_modifier_button(button)
-                        end
-                        if IsRightControlKeyDown() and button.raw_key == "RCTRL" then
-                            highlight_modifier_button(button)
-                        end
-                        if IsLeftShiftKeyDown() and button.raw_key == "LSHIFT" then
-                            highlight_modifier_button(button)
-                        end
-                        if IsRightShiftKeyDown() and button.raw_key == "RSHIFT" then
-                            highlight_modifier_button(button)
-                        end
-                    end
+            if keyui_settings.listen_to_modifier == true then
+                if IsLeftAltKeyDown() and button.raw_key == "LALT" then
+                    highlight_modifier_button(button)
                 end
-
-                addon:update_button_key_text(button)
+                if IsRightAltKeyDown() and button.raw_key == "RALT" then
+                    highlight_modifier_button(button)
+                end
+                if IsLeftControlKeyDown() and button.raw_key == "LCTRL" then
+                    highlight_modifier_button(button)
+                end
+                if IsRightControlKeyDown() and button.raw_key == "RCTRL" then
+                    highlight_modifier_button(button)
+                end
+                if IsLeftShiftKeyDown() and button.raw_key == "LSHIFT" then
+                    highlight_modifier_button(button)
+                end
+                if IsRightShiftKeyDown() and button.raw_key == "RSHIFT" then
+                    highlight_modifier_button(button)
+                end
             end
         end
+
+        addon:update_button_key_text(button)
     end
 
-    return changed_count
+    return changed
 end
 
 -- Redraws only the keys whose binding differs from what they show, and refreshes the
@@ -758,15 +713,5 @@ end
 -- neither moves a key, so neither needs refresh_layouts. That also keeps both working in
 -- combat, where refresh_layouts is deferred until the fight ends.
 function addon:refresh_changed_bindings()
-    local changed_count = 0
-    if addon.is_keyboard_visible ~= false then
-        changed_count = changed_count + refresh_modifier_layer_for_collection(addon.keys_keyboard)
-    end
-    if addon.is_mouse_visible ~= false then
-        changed_count = changed_count + refresh_modifier_layer_for_collection(addon.keys_mouse)
-    end
-    if addon.is_controller_visible ~= false then
-        changed_count = changed_count + refresh_modifier_layer_for_collection(addon.keys_controller)
-    end
-    return changed_count
+    return addon:ForEachKey(refresh_modifier_layer, true)
 end

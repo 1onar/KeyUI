@@ -273,11 +273,7 @@ local function unregister_open_events()
 end
 
 local function hide_all_proc_glows()
-    for _, collection in ipairs({ addon.keys_keyboard, addon.keys_mouse, addon.keys_controller }) do
-        for i = 1, #collection do
-            addon:HideButtonProcGlow(collection[i])
-        end
-    end
+    addon:ForEachKey("HideButtonProcGlow")
 end
 
 -- Held modifiers are tracked through MODIFIER_STATE_CHANGED, which a closed KeyUI does

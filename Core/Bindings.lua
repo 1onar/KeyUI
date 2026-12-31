@@ -506,6 +506,16 @@ local function normalize_action_slot(value)
     return nil
 end
 
+-- Redraws the key if it shows one of `slots`.
+local function refresh_key_for_slots(button, slots)
+    local slot = normalize_action_slot(button.active_slot) or normalize_action_slot(button.slot)
+    if slot and slots[slot] then
+        addon:set_key(button)
+        return true
+    end
+    return false
+end
+
 function addon:refresh_keys_for_slots(slot_changes)
     if type(slot_changes) ~= "table" then
         return false
@@ -523,35 +533,7 @@ function addon:refresh_keys_for_slots(slot_changes)
         return false
     end
 
-    local refreshed = false
-    local function refresh_collection(collection)
-        if type(collection) ~= "table" then
-            return
-        end
-
-        for i = 1, #collection do
-            local button = collection[i]
-            if button then
-                local slot = normalize_action_slot(button.active_slot) or normalize_action_slot(button.slot)
-                if slot and normalized_slots[slot] then
-                    addon:set_key(button)
-                    refreshed = true
-                end
-            end
-        end
-    end
-
-    if addon.is_keyboard_visible ~= false then
-        refresh_collection(addon.keys_keyboard)
-    end
-    if addon.is_mouse_visible ~= false then
-        refresh_collection(addon.keys_mouse)
-    end
-    if addon.is_controller_visible ~= false then
-        refresh_collection(addon.keys_controller)
-    end
-
-    return refreshed
+    return addon:ForEachKey(refresh_key_for_slots, true, normalized_slots) > 0
 end
 
 local function collect_click_binding_frames(binding)

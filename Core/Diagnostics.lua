@@ -205,16 +205,12 @@ end
 
 -- Who takes key input: "capture" counts the keys that do (each swallows keypresses), and
 -- "keypress" tells whether the keypress-highlight frame listens (it passes them on).
+local function takes_key_input(button)
+    return button.IsKeyboardEnabled and button:IsKeyboardEnabled()
+end
+
 local function report_key_input()
-    local capture = 0
-    for _, keys in ipairs({ addon.keys_keyboard, addon.keys_mouse, addon.keys_controller }) do
-        for i = 1, #(keys or {}) do
-            local button = keys[i]
-            if button.IsKeyboardEnabled and button:IsKeyboardEnabled() then
-                capture = capture + 1
-            end
-        end
-    end
+    local capture = addon:ForEachKey(takes_key_input)
     local frame = addon.keypress_frame
     local keypress = frame and frame:IsShown() and frame:IsKeyboardEnabled() and "on" or "off"
     return ("capture=%d keypress=%s"):format(capture, keypress)

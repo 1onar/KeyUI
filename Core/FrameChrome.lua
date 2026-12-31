@@ -16,28 +16,16 @@ function addon:ApplyClickThrough()
     local clickThrough = keyui_settings.click_through and keyui_settings.position_locked
     local enableMouse = not clickThrough
 
-    -- Apply to keyboard frame and its key buttons
-    if addon.keyboard_frame then
-        addon.keyboard_frame:EnableMouse(enableMouse)
-    end
-    for _, button in ipairs(addon.keys_keyboard) do
-        button:EnableMouse(enableMouse)
-    end
-
-    -- Apply to mouse image (main container) and its key buttons
-    if addon.mouse_image then
-        addon.mouse_image:EnableMouse(enableMouse)
-    end
-    for _, button in ipairs(addon.keys_mouse) do
-        button:EnableMouse(enableMouse)
-    end
-
-    -- Apply to controller frame and its key buttons
-    if addon.controller_frame then
-        addon.controller_frame:EnableMouse(enableMouse)
-    end
-    for _, button in ipairs(addon.keys_controller) do
-        button:EnableMouse(enableMouse)
+    -- Each device frame (for the mouse the image, its main container) and its keys
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        local info = addon.DEVICES[device]
+        local frame = addon[info.frame]
+        if frame then
+            frame:EnableMouse(enableMouse)
+        end
+        for _, button in ipairs(addon[info.keys]) do
+            button:EnableMouse(enableMouse)
+        end
     end
 
     -- Note: controls_frame is NOT affected - users must be able to interact with it
@@ -363,13 +351,12 @@ function addon:SetKeyOpacity(value)
     addon:ApplyKeyOpacity()
 end
 
+local function set_key_alpha(button, alpha)
+    button:SetAlpha(alpha)
+end
+
 function addon:ApplyKeyOpacity()
-    local alpha = keyui_settings.key_opacity or 1
-    for _, keys in ipairs({ addon.keys_keyboard, addon.keys_mouse, addon.keys_controller }) do
-        for _, button in ipairs(keys or {}) do
-            button:SetAlpha(alpha)
-        end
-    end
+    addon:ForEachKey(set_key_alpha, false, keyui_settings.key_opacity or 1)
 end
 
 -- The combat modes as { value, label, description }, in menu order. The Combat submenu of

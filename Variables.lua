@@ -154,16 +154,24 @@ addon.DEVICES = {
 }
 
 -- Calls fn(button, ...) for every key of every device, keyboard first, and returns how
--- many calls returned a true value. With on_screen_only, a device whose frame is closed
--- is left out (its keys would be drawn for nothing).
+-- many calls returned a true value. fn may also be the name of a method of the addon,
+-- called as addon:<name>(button, ...). With on_screen_only, a device whose frame is
+-- closed is left out (its keys would be drawn for nothing).
 function addon:ForEachKey(fn, on_screen_only, ...)
+    local method = type(fn) == "string" and addon[fn] or nil
     local count = 0
     for _, device in ipairs(addon.DEVICE_ORDER) do
         local info = addon.DEVICES[device]
         if not on_screen_only or addon[info.visible] ~= false then
             local keys = addon[info.keys]
             for i = 1, #keys do
-                if fn(keys[i], ...) then
+                local hit
+                if method then
+                    hit = method(addon, keys[i], ...)
+                else
+                    hit = fn(keys[i], ...)
+                end
+                if hit then
                     count = count + 1
                 end
             end

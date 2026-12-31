@@ -76,7 +76,7 @@ function addon:update_modifier_string()
         .. (modif.SHIFT and "s-" or "")
 end
 
-local function add_button_to_lookup(lookup, button)
+local function add_button_to_lookup(button, lookup)
     if not lookup or not button or not button.raw_key then
         return
     end
@@ -137,24 +137,7 @@ end
 -- Keypress visualization: builds a lookup from raw_key to one-or-many buttons for all visible devices
 function addon:build_key_lookup()
     addon.key_lookup = {}
-    if addon.is_keyboard_visible ~= false then
-        for i = 1, #addon.keys_keyboard do
-            local button = addon.keys_keyboard[i]
-            add_button_to_lookup(addon.key_lookup, button)
-        end
-    end
-    if addon.is_mouse_visible ~= false then
-        for i = 1, #addon.keys_mouse do
-            local button = addon.keys_mouse[i]
-            add_button_to_lookup(addon.key_lookup, button)
-        end
-    end
-    if addon.is_controller_visible ~= false then
-        for i = 1, #addon.keys_controller do
-            local button = addon.keys_controller[i]
-            add_button_to_lookup(addon.key_lookup, button)
-        end
-    end
+    addon:ForEachKey(add_button_to_lookup, true, addon.key_lookup)
 end
 
 -- Interval in seconds for polling IsKeyDown to detect key release
