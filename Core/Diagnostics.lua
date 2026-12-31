@@ -373,6 +373,7 @@ SLASH_KeyUI2 = "/keyui"
 local function print_keyui_command_help()
     print("KeyUI: /keyui")
     print("KeyUI: /keyui open")
+    print("KeyUI: /keyui toggle")
     print("KeyUI: /keyui help")
     print("KeyUI: /keyui options")
     print("KeyUI: /keyui controls")
@@ -382,8 +383,8 @@ local function print_keyui_command_help()
     print("KeyUI: /keyui report")
 end
 
--- /keyui, /keyui open, /keyui toggle. Hidden for a fight, KeyUI cannot be shown now; the
--- command asks for it back afterwards, also when the minimap button had called that off.
+-- /keyui and /keyui open. Hidden for a fight, KeyUI cannot be shown now; the command asks
+-- for it back afterwards, also when the minimap button had called that off.
 local function open_from_command()
     if addon.suspension and InCombatLockdown() then
         if addon.suspension.held then
@@ -412,8 +413,14 @@ SlashCmdList["KeyUI"] = function(msg)
         return
     end
 
-    if command == "open" or command == "toggle" then
+    if command == "open" then
         open_from_command()
+        return
+    end
+
+    -- Closes an open KeyUI, as a left click on the minimap button does.
+    if command == "toggle" then
+        addon:ToggleOpen()
         return
     end
 

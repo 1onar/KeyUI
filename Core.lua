@@ -214,6 +214,28 @@ function addon:OpenSettings()
     end
 end
 
+-- Opens KeyUI, or closes it when it is open: the left click on the minimap button and
+-- /keyui toggle.
+function addon:ToggleOpen()
+    if addon.open == true then
+        -- Close is safe in combat via SafeHideFrame (deferred).
+        addon:hide_all_frames()
+    elseif addon.suspension and InCombatLockdown() then
+        -- Hidden for the fight: nothing can be shown or closed now, so this decides
+        -- whether KeyUI comes back afterwards.
+        addon:SetSuspensionHeld(not addon.suspension.held)
+    else
+        -- Opening requires no combat lockdown: Show on frames with
+        -- SecureActionButtonTemplate children is blocked during combat.
+        -- The combat mode only governs what an open KeyUI does, not opening.
+        if InCombatLockdown() then
+            print("KeyUI: Cannot open while in combat.")
+        else
+            addon:load()
+        end
+    end
+end
+
 -- Minimap button setup using LibDataBroker
 local miniButton = LDB:NewDataObject("KeyUI", {
     type = "data source",
@@ -221,23 +243,7 @@ local miniButton = LDB:NewDataObject("KeyUI", {
     icon = "Interface\\AddOns\\KeyUI\\Media\\keyui_icon.blp",
     OnClick = function(self, btn)
         if btn == "LeftButton" then
-            if addon.open == true then
-                -- Close is safe in combat via SafeHideFrame (deferred).
-                addon:hide_all_frames()
-            elseif addon.suspension and InCombatLockdown() then
-                -- Hidden for the fight: nothing can be shown or closed now, so the click
-                -- decides whether KeyUI comes back afterwards.
-                addon:SetSuspensionHeld(not addon.suspension.held)
-            else
-                -- Opening requires no combat lockdown: Show on frames with
-                -- SecureActionButtonTemplate children is blocked during combat.
-                -- The combat mode only governs what an open KeyUI does, not opening.
-                if InCombatLockdown() then
-                    print("KeyUI: Cannot open while in combat.")
-                else
-                    addon:load()
-                end
-            end
+            addon:ToggleOpen()
         elseif btn == "RightButton" then
             -- Open the Blizzard settings page (Midnight 12.0+ compatibility)
             addon:OpenSettings()

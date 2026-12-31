@@ -15,7 +15,7 @@ end
 
 T.case("/keyui help and an unknown command", function()
     local mark = slash("help")
-    for _, command in ipairs({ "/keyui open", "/keyui options", "/keyui controls", "/keyui perf",
+    for _, command in ipairs({ "/keyui open", "/keyui toggle", "/keyui options", "/keyui controls", "/keyui perf",
         "/keyui diag", "/keyui diagreset", "/keyui report" }) do
         T.check(T.printed(mark, command), "help does not name %s", command)
     end
@@ -32,6 +32,29 @@ T.case("/keyui, open, toggle", function()
         addon:hide_all_frames()
         T.check(not addon.open, "KeyUI does not close")
     end
+
+    -- toggle closes what is open; open and the bare command leave it open.
+    slash("toggle")
+    slash("open")
+    slash("")
+    T.check(addon.open and addon.keyboard_frame:IsShown(), "/keyui open closes an open KeyUI")
+    slash("TOGGLE")
+    H.flush()
+    T.check(not addon.open and not addon.keyboard_frame:IsShown(), "/keyui toggle does not close KeyUI")
+
+    -- In a fight it closes, but cannot open.
+    slash("toggle")
+    keyui_settings.combat_mode = "stay"
+    H.enter_combat()
+    T.check(addon.open, "KeyUI does not stay open in the fight")
+    slash("toggle")
+    H.flush()
+    T.check(not addon.open, "/keyui toggle does not close KeyUI in a fight")
+    local mark = slash("toggle")
+    T.check(not addon.open and T.printed(mark, "Cannot open while in combat"), "/keyui toggle in a fight, closed: no word why")
+    H.leave_combat()
+    H.flush()
+    T.check(not addon.keyboard_frame:IsShown(), "the keyboard is still on screen after the fight")
     slash("")
 end)
 
