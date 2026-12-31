@@ -427,7 +427,7 @@ open and closed:
   devices (not the `show_*` settings) and runs what opening runs (`addon:RefreshAfterOpen`).
 - The minimap button during the fight, or switching the mode to Close, sets
   `suspension.held`, and nothing comes back by itself. Opening KeyUI by hand always resumes.
-- An edit that was going on is asked about (`addon:ShowEditResumePrompt`, Frames/Controls.lua):
+- An edit that was going on is asked about (`addon:ShowEditResumePrompt`, Frames/LayoutEdit.lua):
   "Resume Editing" or "Discard". It is KeyUI's own frame, not a `StaticPopup`: the client
   calls a popup's `OnCancel` for ESC, a timeout and another popup taking its place, so a
   discard could happen without a click. Until the answer the keys take no key input and

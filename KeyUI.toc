@@ -28,6 +28,8 @@ Frames\Keyboard.lua
 Frames\Mouse.lua
 Frames\Controller.lua
 Frames\Controls.lua
+Frames\LayoutEdit.lua
+Frames\LayoutSelector.lua
 Core.lua
 Core\Combat.lua
 Core\FrameChrome.lua
