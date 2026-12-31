@@ -249,6 +249,15 @@ function addon:ValidateLayoutData(layout_type, layout_data)
         end
     end
 
+    -- ipairs stops at the first missing row, while the key generators and the serializer
+    -- go by `#`, which may count past it. A row numbered beyond the ones checked above
+    -- (rows 1, 2 and 4) would reach them unchecked, and the gap would raise there.
+    for key in pairs(layout_data) do
+        if type(key) == "number" and not (key >= 1 and key <= entry_count and key % 1 == 0) then
+            return false, "Layout entries must be numbered from 1 without gaps."
+        end
+    end
+
     if layout_type == "controller" then
         local controller_type = layout_data.layout_type
         if controller_type ~= nil then
@@ -259,6 +268,65 @@ function addon:ValidateLayoutData(layout_type, layout_data)
     end
 
     return true
+end
+
+-- Renumbers the rows of a layout from 1 without gaps, in place and in their order; what
+-- sits under a number without being a row is dropped. Returns true when anything changed.
+-- For layouts already in the saved variables: an import refuses a gap (ValidateLayoutData),
+-- but a layout saved before that check must not raise in the key generators at every
+-- refresh, and closing the gap loses nothing.
+local function repair_layout_rows(layout_data)
+    local numbers = {}
+    for key in pairs(layout_data) do
+        if type(key) == "number" then
+            numbers[#numbers + 1] = key
+        end
+    end
+    table.sort(numbers)
+
+    local contiguous = true
+    for index, key in ipairs(numbers) do
+        if key ~= index or type(layout_data[key]) ~= "table" then
+            contiguous = false
+            break
+        end
+    end
+    if contiguous then
+        return false
+    end
+
+    local rows = {}
+    for _, key in ipairs(numbers) do
+        if type(layout_data[key]) == "table" then
+            rows[#rows + 1] = layout_data[key]
+        end
+        layout_data[key] = nil
+    end
+    for index, row in ipairs(rows) do
+        layout_data[index] = row
+    end
+    return true
+end
+
+local LAYOUT_BUCKETS = {
+    "layout_edited_keyboard", "layout_edited_mouse", "layout_edited_controller",
+    "layout_current_keyboard", "layout_current_mouse", "layout_current_controller",
+}
+
+-- Called at login and after a profile import, once the layout tables exist.
+function addon:RepairSavedLayouts(settings)
+    for _, bucket_name in ipairs(LAYOUT_BUCKETS) do
+        local bucket = settings[bucket_name]
+        if type(bucket) == "table" then
+            for name, layout_data in pairs(bucket) do
+                if type(layout_data) ~= "table" then
+                    bucket[name] = nil
+                else
+                    repair_layout_rows(layout_data)
+                end
+            end
+        end
+    end
 end
 
 local function validate_layout_bucket(settings, layout_type, key)

@@ -215,6 +215,7 @@ function addon:create_controls()
 
     -- Create the 'Back' button (left arrow button)
     local back_button = CreateFrame("Button", nil, controls_frame, "BackdropTemplate")
+    controls_frame.back_button = back_button
     back_button:SetSize(11, 19)
     back_button:SetPoint("RIGHT", controls_frame.size_slider, "LEFT", -4, 0)
 
@@ -233,6 +234,7 @@ function addon:create_controls()
 
     -- Create the 'Forward' button (right arrow button)
     local forward_button = CreateFrame("Button", nil, controls_frame, "BackdropTemplate")
+    controls_frame.forward_button = forward_button
     forward_button:SetSize(9, 18)
     forward_button:SetPoint("LEFT", controls_frame.size_slider, "RIGHT", 4, 0)
 
@@ -672,15 +674,7 @@ function addon:create_controls()
         -- The edit dialogs live on this frame, so closing it ends any edit session.
         -- This used to discard keyboard edits only, leaving a mouse or controller layout
         -- in edit mode with nothing left on screen to save or discard it.
-        if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
-            addon:discard_keyboard_changes()
-        end
-        if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-            addon:discard_mouse_changes()
-        end
-        if addon.controller_locked == false or addon.keys_controller_edited == true then
-            addon:discard_controller_changes()
-        end
+        addon:DiscardLayoutEdits()
         controls_frame:Hide()
     end)
 
@@ -831,14 +825,11 @@ function addon:create_controls()
             addon.edit_layout_dialog:Hide()
         end
 
-        -- Call the discard changes function
-        if addon.active_control_tab == "keyboard" and (addon.keys_keyboard_edited == true or addon.keyboard_locked == false) then
-            addon:discard_keyboard_changes()
-        elseif addon.active_control_tab == "mouse" and (addon.keys_mouse_edited == true or addon.mouse_locked == false) then
-            addon:discard_mouse_changes()
-        elseif addon.active_control_tab == "controller" and (addon.keys_controller_edited == true or addon.controller_locked == false) then
-            addon:discard_controller_changes()
-        end
+        -- The Controls window back on screen ends a layout edit, on whichever device it
+        -- was going on: not only on the tab shown now. Opened from the mouse or the
+        -- controller during a keyboard edit, the tab has just been switched, and the
+        -- keyboard stayed unlocked with no dialog left to save or cancel it.
+        addon:DiscardLayoutEdits()
     end)
 
     addon.controls_frame:SetScript("OnHide", function()
@@ -944,7 +935,7 @@ function addon:create_name_input_dialog()
     name_input_frame:SetPoint("TOP", UIParent, "TOP", 0, -50)
     name_input_frame:SetFrameStrata("DIALOG")
 
-    tinsert(UISpecialFrames, "keyui_name_input_frame")
+    -- Not in UISpecialFrames: see addon:HideLayoutEditDialogs.
 
     name_input_frame:SetScript("OnMouseDown", function(self) self:StartMoving() end)
     name_input_frame:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
@@ -1106,7 +1097,7 @@ function addon:create_edit_layout_dialog()
     dialog_frame:SetFrameStrata("DIALOG")
     dialog_frame:SetPropagateKeyboardInput(true)
 
-    tinsert(UISpecialFrames, "keyui_dialog_frame")
+    -- Not in UISpecialFrames: see addon:HideLayoutEditDialogs.
 
     dialog_frame:SetScript("OnMouseDown", function(self) self:StartMoving() end)
     dialog_frame:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
@@ -1227,6 +1218,23 @@ function addon:create_edit_layout_dialog()
     end)
 
     addon.edit_layout_dialog = dialog_frame
+end
+
+-- The Edit Layout and the name dialog go when the edit they belong to is discarded (the
+-- discard_*_changes of the devices call this), so neither is left without the other.
+-- ESC used to hide the two on its own, with "Close on ESC" off as well: the device then
+-- stayed unlocked with no dialog to save or cancel. They are no longer in
+-- UISpecialFrames; ESC closes KeyUI as a whole or not at all, and closing discards.
+function addon:HideLayoutEditDialogs()
+    if addon:GetEditedDevice() then
+        return
+    end
+    if addon.name_input_dialog then
+        addon.name_input_dialog:Hide()
+    end
+    if addon.edit_layout_dialog then
+        addon.edit_layout_dialog:Hide()
+    end
 end
 
 -- ============================================================================
@@ -1477,6 +1485,14 @@ function addon:update_tab_textures()
     end
 end
 
+-- A device has a tab while its frame is on screen. Its show_* setting says nothing about
+-- that (see on_frame_hide in Core.lua): a keyboard closed with its Close tab kept its tab,
+-- and a layout edited and saved there was saved without a single key.
+local function device_shown(frame_field)
+    local frame = addon[frame_field]
+    return frame ~= nil and frame:IsShown()
+end
+
 -- Helper function to update tab visibility and positioning
 function addon:update_tab_visibility()
     local controls_frame = addon.controls_frame
@@ -1490,7 +1506,7 @@ function addon:update_tab_visibility()
     local previous_button = nil
 
     -- Show and position the Keyboard tab if enabled
-    if keyui_settings.show_keyboard == true then
+    if device_shown("keyboard_frame") then
         controls_frame.keyboard_button:ClearAllPoints() -- Reset previous points
         controls_frame.keyboard_button:Show()
         if not previous_button then
@@ -1502,7 +1518,7 @@ function addon:update_tab_visibility()
     end
 
     -- Show and position the Mouse tab if enabled
-    if keyui_settings.show_mouse == true then
+    if device_shown("mouse_image") then
         controls_frame.mouse_button:ClearAllPoints() -- Reset previous points
         controls_frame.mouse_button:Show()
         if not previous_button then
@@ -1514,7 +1530,7 @@ function addon:update_tab_visibility()
     end
 
     -- Show and position the Controller tab if enabled
-    if keyui_settings.show_controller == true then
+    if device_shown("controller_frame") then
         controls_frame.controller_button:ClearAllPoints() -- Reset previous points
         controls_frame.controller_button:Show()
         if not previous_button then
@@ -1525,79 +1541,66 @@ function addon:update_tab_visibility()
     end
 end
 
--- Function to handle layout deletion based on the active control tab
-function addon:confirm_delete_layout(name)
-    StaticPopupDialogs["KEYUI_LAYOUT_CONFIRM_DELETE"] = {
-        -- The client formats this text (SetFormattedText), so the name goes in as an
-        -- argument: a "%" in a layout name would otherwise raise.
-        text = "Are you sure you want to delete the layout '%s'?",
-        button1 = "Yes",
-        button2 = "No",
-        OnAccept = function()
-            local function delete_layout(layout_type, discard_function, edited_table, current_table, selector, update_function)
-                discard_function()
+-- Deletes the custom layout `name` of one device.
+local function delete_custom_layout(device, name)
+    local edited_table = keyui_settings["layout_edited_" .. device]
+    local current_table = keyui_settings["layout_current_" .. device]
+    if type(edited_table) ~= "table" or type(current_table) ~= "table" or edited_table[name] == nil then
+        return
+    end
 
-                -- Remove the selected layout
-                edited_table[name] = nil
-                print("KeyUI: Deleted the " .. layout_type .. " layout '" .. name .. "'.")
+    addon["discard_" .. device .. "_changes"](addon)
 
-                -- Check if the deleted layout is the currently active one
-                local current_layout_name = next(current_table)
-                if name == current_layout_name then
-                    wipe(current_table)
+    -- Remove the selected layout
+    edited_table[name] = nil
+    print("KeyUI: Deleted the " .. device .. " layout '" .. name .. "'.")
 
-                    if selector then
-                        selector:SetDefaultText("Select Layout")
-                        selector:Hide()
-                        selector:Show()
-                    end
+    -- Check if the deleted layout is the currently active one
+    if name == next(current_table) then
+        wipe(current_table)
 
-                    if update_function then
-                        update_function()
-                    end
-                end
-            end
+        local selector = addon[device .. "_selector"]
+        if selector then
+            selector:SetDefaultText("Select Layout")
+            selector:Hide()
+            selector:Show()
+        end
 
-            -- Determine the active control tab and proceed with deletion
-            if addon.active_control_tab == "keyboard" then
-                delete_layout(
-                    "keyboard",
-                    addon.discard_keyboard_changes,
-                    keyui_settings.layout_edited_keyboard,
-                    keyui_settings.layout_current_keyboard,
-                    addon.keyboard_selector,
-                    addon.refresh_layouts
-                )
-            elseif addon.active_control_tab == "mouse" then
-                delete_layout(
-                    "mouse",
-                    addon.discard_mouse_changes,
-                    keyui_settings.layout_edited_mouse,
-                    keyui_settings.layout_current_mouse,
-                    addon.mouse_selector,
-                    addon.refresh_layouts
-                )
-            elseif addon.active_control_tab == "controller" then
-                delete_layout(
-                    "controller",
-                    addon.discard_controller_changes,
-                    keyui_settings.layout_edited_controller,
-                    keyui_settings.layout_current_controller,
-                    addon.controller_selector,
-                    function()
-                        addon.controller_system = nil
-                        addon:update_controller_image()
-                        addon:refresh_layouts()
-                    end
-                )
-            end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-        preferredIndex = 3, -- Avoids conflicts with other popups
-    }
-    StaticPopup_Show("KEYUI_LAYOUT_CONFIRM_DELETE", name)
+        if device == "controller" then
+            addon.controller_system = nil
+            addon:update_controller_image()
+        end
+        addon:refresh_layouts()
+    end
+end
+
+StaticPopupDialogs["KEYUI_LAYOUT_CONFIRM_DELETE"] = {
+    -- The client formats this text (SetFormattedText), so the name goes in as an
+    -- argument: a "%" in a layout name would otherwise raise.
+    text = "Are you sure you want to delete the layout '%s'?",
+    button1 = "Yes",
+    button2 = "No",
+    OnAccept = function(self, data)
+        data = data or (self and self.data)
+        if type(data) == "table" then
+            delete_custom_layout(data.device, data.name)
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3, -- Avoids conflicts with other popups
+}
+
+-- Asks before deleting a custom layout. The device is fixed when the question goes up:
+-- read from the active tab only at "Yes", a switch of the tab in between deleted the
+-- other device's layout of the same name.
+function addon:confirm_delete_layout(name, device)
+    device = device or addon.active_control_tab
+    if device ~= "keyboard" and device ~= "mouse" and device ~= "controller" then
+        return
+    end
+    StaticPopup_Show("KEYUI_LAYOUT_CONFIRM_DELETE", name, nil, { name = name, device = device })
 end
 
 -- Function to handle layout selection based on the active control tab
@@ -1657,6 +1660,8 @@ function addon:switch_layout_selector()
         addon.controller_selector:Show()
 
     end
+
+    addon:UpdateTutorialLayoutHint()
 end
 
 function addon:keyboard_layout_selector()
@@ -1889,7 +1894,7 @@ function addon:keyboard_layout_selector()
                     SetUtilityButtonTooltip(delete_button, "Delete layout", "Remove this custom layout.")
                     delete_button:SetPoint("RIGHT", gearButton, "LEFT", -4, 0)
                     SetUtilityButtonClick(delete_button, function()
-                        addon:confirm_delete_layout(layout_name)
+                        addon:confirm_delete_layout(layout_name, "keyboard")
                         menu:Close()
                     end)
                 end)
@@ -2026,7 +2031,7 @@ function addon:mouse_layout_selector()
                     SetUtilityButtonTooltip(delete_button, "Delete layout", "Remove this custom layout.")
                     delete_button:SetPoint("RIGHT", gearButton, "LEFT", -4, 0)
                     SetUtilityButtonClick(delete_button, function()
-                        addon:confirm_delete_layout(layout_name)
+                        addon:confirm_delete_layout(layout_name, "mouse")
                         menu:Close()
                     end)
                 end)
@@ -2160,7 +2165,7 @@ function addon:controller_layout_selector()
                         SetUtilityButtonTooltip(delete_button, "Delete layout", "Remove this custom layout.")
                         delete_button:SetPoint("RIGHT", gearButton, "LEFT", -4, 0)
                         SetUtilityButtonClick(delete_button, function()
-                            addon:confirm_delete_layout(layout_name)
+                            addon:confirm_delete_layout(layout_name, "controller")
                             menu:Close()
                         end)
                     end)

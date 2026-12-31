@@ -11,211 +11,196 @@ local function has_template(template_name)
     return ok and info ~= nil
 end
 
--- Function to create a glowing tutorial highlight around the selected button
-function addon:create_tutorial_frame1()
+local ATLAS = "Interface\\AddOns\\KeyUI\\Media\\Atlas\\newplayerexperienceparts"
 
-    local frame
-    local frame1_setpoint
+-- The animated arrow of a hint. Retail and Forever have Blizzard's pointer templates; the
+-- other clients get the same arrow built from the extracted textures.
+local ARROWS = {
+    Down = {
+        template = "Tutorial_PointerDown",
+        arrow = { 0.735352, 0.766602, 0.254883, 0.317383 }, -- NPE_ArrowDown
+        glow = { 0.767578, 0.798828, 0.254883, 0.317383 },  -- NPE_ArrowDownGlow
+        offset = { 0, -50 },
+    },
+    Left = {
+        template = "Tutorial_PointerLeft",
+        arrow = { 0.799805, 0.831055, 0.254883, 0.317383 }, -- NPE_ArrowLeft
+        glow = { 0.832031, 0.863281, 0.254883, 0.317383 },  -- NPE_ArrowLeftGlow
+        offset = { -50, 0 },
+    },
+}
 
-    local keyboard_controls_button = addon.keyboard_frame and addon.keyboard_frame.controls_button
-    local mouse_controls_button = addon.mouse_image and addon.mouse_image.controls_button
-    local controller_controls_button = addon.controller_frame and addon.controller_frame.controls_button
-
-    -- Get the correct reference button based on the active control tab
-    if keyboard_controls_button and keyboard_controls_button:IsVisible() then
-        frame = addon.keyboard_frame
-        frame1_setpoint = keyboard_controls_button
-    elseif mouse_controls_button and mouse_controls_button:IsVisible() then
-        frame = addon.mouse_image
-        frame1_setpoint = mouse_controls_button
-    elseif controller_controls_button and controller_controls_button:IsVisible() then
-        frame = addon.controller_frame
-        frame1_setpoint = controller_controls_button
-    end
-
-    if not frame or not frame1_setpoint then
-        return
-    end
-
-    -- Create the main glowing frame
-    local tutorial_frame = CreateFrame("Frame", nil, frame, "GlowBoxTemplate")
-    tutorial_frame:SetPoint("BOTTOM", frame1_setpoint, "CENTER", 0, 70)
-    tutorial_frame:SetSize(200, 50)
-    tutorial_frame:SetFrameStrata("TOOLTIP")
-
-    local frametext = tutorial_frame:CreateFontString(nil, "ARTWORK", "GameFontWhite")
-    frametext:SetPoint("CENTER", tutorial_frame, "CENTER")
-    frametext:SetText("Click here to begin!")
-
-    -- Create arrow frame (Retail uses template, Anniversary builds manually)
-    local arrow
-    if has_template("Tutorial_PointerDown") then
-        -- Retail: Use built-in template
-        arrow = CreateFrame("Frame", nil, tutorial_frame, "Tutorial_PointerDown")
-        arrow:SetPoint("TOP", tutorial_frame, "CENTER", 0, 0)
+-- Returns the arrow, not anchored yet, and whether it came from Blizzard's template.
+local function create_arrow(parent, direction)
+    local spec = ARROWS[direction]
+    if has_template(spec.template) then
+        local arrow = CreateFrame("Frame", nil, parent, spec.template)
         if arrow.Anim then
             arrow.Anim:Play()
         end
-    else
-        -- Anniversary: Build arrow manually with extracted textures
-        arrow = CreateFrame("Frame", nil, tutorial_frame)
-        arrow:SetSize(64, 64)
-        arrow:SetPoint("TOP", tutorial_frame, "CENTER", 0, 23)
-        arrow:SetAlpha(0)
-
-        -- Background layer: Arrow texture
-        local arrowTex = arrow:CreateTexture(nil, "BACKGROUND")
-        arrowTex:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\newplayerexperienceparts")
-        arrowTex:SetTexCoord(0.735352, 0.766602, 0.254883, 0.317383)  -- NPE_ArrowDown
-        arrowTex:SetAllPoints()
-
-        -- Overlay layer: Glow texture
-        local glowTex = arrow:CreateTexture(nil, "OVERLAY")
-        glowTex:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\newplayerexperienceparts")
-        glowTex:SetTexCoord(0.767578, 0.798828, 0.254883, 0.317383)  -- NPE_ArrowDownGlow
-        glowTex:SetAlpha(0.75)
-        glowTex:SetBlendMode("ADD")
-        glowTex:SetAllPoints()
-
-        -- Animation: Move down + fade in/out
-        local ag = arrow:CreateAnimationGroup()
-        arrow.Anim = ag
-
-        local translation = ag:CreateAnimation("Translation")
-        translation:SetOffset(0, -50)
-        translation:SetDuration(1)
-        translation:SetOrder(1)
-        translation:SetSmoothing("OUT")
-
-        local alphaIn = ag:CreateAnimation("Alpha")
-        alphaIn:SetFromAlpha(0)
-        alphaIn:SetToAlpha(1)
-        alphaIn:SetDuration(0.1)
-        alphaIn:SetOrder(1)
-
-        local alphaOut = ag:CreateAnimation("Alpha")
-        alphaOut:SetFromAlpha(1)
-        alphaOut:SetToAlpha(0)
-        alphaOut:SetDuration(0.9)
-        alphaOut:SetStartDelay(0.1)
-        alphaOut:SetOrder(1)
-        alphaOut:SetSmoothing("IN")
-
-        ag:SetScript("OnFinished", function(self)
-            self:Play()
-        end)
-
-        ag:Play()
+        return arrow, true
     end
 
-    -- Hook click event to hide tutorial when the button is clicked
-    frame1_setpoint:HookScript("OnClick", function()
+    local arrow = CreateFrame("Frame", nil, parent)
+    arrow:SetSize(64, 64)
+    arrow:SetAlpha(0)
 
-        if tutorial_frame then
-            tutorial_frame:Hide()
+    local arrow_texture = arrow:CreateTexture(nil, "BACKGROUND")
+    arrow_texture:SetTexture(ATLAS)
+    arrow_texture:SetTexCoord(unpack(spec.arrow))
+    arrow_texture:SetAllPoints()
 
-            if addon.controls_frame and addon.tutorial_frame2_created ~= true then
+    local glow_texture = arrow:CreateTexture(nil, "OVERLAY")
+    glow_texture:SetTexture(ATLAS)
+    glow_texture:SetTexCoord(unpack(spec.glow))
+    glow_texture:SetAlpha(0.75)
+    glow_texture:SetBlendMode("ADD")
+    glow_texture:SetAllPoints()
 
-                local frame2_setpoint
+    -- Animation: move towards the target while fading in and out, over and over.
+    local group = arrow:CreateAnimationGroup()
+    arrow.Anim = group
 
-                -- Get the correct reference button based on the active control tab
-                if addon.keyboard_selector and addon.keyboard_selector:IsVisible() then
-                    frame2_setpoint = addon.keyboard_selector
-                elseif addon.mouse_selector and addon.mouse_selector:IsVisible() then
-                    frame2_setpoint = addon.mouse_selector
-                elseif addon.controller_selector and addon.controller_selector:IsVisible() then
-                    frame2_setpoint = addon.controller_selector
-                end
+    local translation = group:CreateAnimation("Translation")
+    translation:SetOffset(spec.offset[1], spec.offset[2])
+    translation:SetDuration(1)
+    translation:SetOrder(1)
+    translation:SetSmoothing("OUT")
 
-                if not frame2_setpoint then
-                    return
-                end
+    local alpha_in = group:CreateAnimation("Alpha")
+    alpha_in:SetFromAlpha(0)
+    alpha_in:SetToAlpha(1)
+    alpha_in:SetDuration(0.1)
+    alpha_in:SetOrder(1)
 
-                -- Create the main glowing frame
-                local tutorial_frame2 = CreateFrame("Frame", nil, addon.controls_frame, "GlowBoxTemplate")
-                tutorial_frame2:SetPoint("LEFT", frame2_setpoint, "RIGHT", 70, 0)
-                tutorial_frame2:SetSize(200, 50)
-                tutorial_frame2:SetFrameStrata("TOOLTIP")
+    local alpha_out = group:CreateAnimation("Alpha")
+    alpha_out:SetFromAlpha(1)
+    alpha_out:SetToAlpha(0)
+    alpha_out:SetDuration(0.9)
+    alpha_out:SetStartDelay(0.1)
+    alpha_out:SetOrder(1)
+    alpha_out:SetSmoothing("IN")
 
-                local frametext2 = tutorial_frame2:CreateFontString(nil, "ARTWORK", "GameFontWhite")
-                frametext2:SetPoint("CENTER", tutorial_frame2, "CENTER")
-                frametext2:SetText("Click to select a layout")
-
-                -- Create arrow frame (Retail uses template, Anniversary builds manually)
-                local arrow2
-                if has_template("Tutorial_PointerLeft") then
-                    -- Retail: Use built-in template
-                    arrow2 = CreateFrame("Frame", nil, tutorial_frame2, "Tutorial_PointerLeft")
-                    arrow2:ClearAllPoints()
-                    arrow2:SetPoint("LEFT", frame2_setpoint, "RIGHT", 30, 0)
-                    arrow2:SetFrameStrata("TOOLTIP")
-                    if arrow2.Anim then
-                        arrow2.Anim:Play()
-                    end
-                else
-                    -- Anniversary: Build arrow manually with extracted textures
-                    arrow2 = CreateFrame("Frame", nil, tutorial_frame2)
-                    arrow2:SetSize(64, 64)
-                    arrow2:SetPoint("LEFT", frame2_setpoint, "RIGHT", 30, 0)
-                    arrow2:SetAlpha(0)
-
-                    -- Background layer: Arrow texture
-                    local arrowTex2 = arrow2:CreateTexture(nil, "BACKGROUND")
-                    arrowTex2:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\newplayerexperienceparts")
-                    arrowTex2:SetTexCoord(0.799805, 0.831055, 0.254883, 0.317383)  -- NPE_ArrowLeft
-                    arrowTex2:SetAllPoints()
-
-                    -- Overlay layer: Glow texture
-                    local glowTex2 = arrow2:CreateTexture(nil, "OVERLAY")
-                    glowTex2:SetTexture("Interface\\AddOns\\KeyUI\\Media\\Atlas\\newplayerexperienceparts")
-                    glowTex2:SetTexCoord(0.832031, 0.863281, 0.254883, 0.317383)  -- NPE_ArrowLeftGlow
-                    glowTex2:SetAlpha(0.75)
-                    glowTex2:SetBlendMode("ADD")
-                    glowTex2:SetAllPoints()
-
-                    -- Animation: Move left + fade in/out
-                    local ag2 = arrow2:CreateAnimationGroup()
-                    arrow2.Anim = ag2
-
-                    local translation2 = ag2:CreateAnimation("Translation")
-                    translation2:SetOffset(-50, 0)
-                    translation2:SetDuration(1)
-                    translation2:SetOrder(1)
-                    translation2:SetSmoothing("OUT")
-
-                    local alphaIn2 = ag2:CreateAnimation("Alpha")
-                    alphaIn2:SetFromAlpha(0)
-                    alphaIn2:SetToAlpha(1)
-                    alphaIn2:SetDuration(0.1)
-                    alphaIn2:SetOrder(1)
-
-                    local alphaOut2 = ag2:CreateAnimation("Alpha")
-                    alphaOut2:SetFromAlpha(1)
-                    alphaOut2:SetToAlpha(0)
-                    alphaOut2:SetDuration(0.9)
-                    alphaOut2:SetStartDelay(0.1)
-                    alphaOut2:SetOrder(1)
-                    alphaOut2:SetSmoothing("IN")
-
-                    ag2:SetScript("OnFinished", function(self)
-                        self:Play()
-                    end)
-
-                    ag2:Play()
-                end
-
-                -- Hook click event to hide tutorial when the button is clicked
-                frame2_setpoint:HookScript("OnClick", function()
-                    if tutorial_frame2 then
-                        tutorial_frame2:Hide()
-                        keyui_settings.tutorial_completed = true
-                    end
-                end)
-
-                addon.tutorial_frame2_created = true
-            end
-        end
+    group:SetScript("OnFinished", function(self)
+        self:Play()
     end)
+    group:Play()
+
+    return arrow, false
+end
+
+local function create_hint(parent, text)
+    local hint = CreateFrame("Frame", nil, parent, "GlowBoxTemplate")
+    hint:SetSize(200, 50)
+    hint:SetFrameStrata("TOOLTIP")
+
+    local label = hint:CreateFontString(nil, "ARTWORK", "GameFontWhite")
+    label:SetPoint("CENTER", hint, "CENTER")
+    label:SetText(text)
+    return hint
+end
+
+-- The two hints, and the buttons whose OnClick carries a tutorial hook already (a hook
+-- cannot be taken off again, and the buttons outlive a hint).
+local first_hint, layout_hint
+local hooked = {}
+
+-- Where the first hint points: at the way to the Controls window. Keyboard and controller
+-- have a Controls tab; on the mouse, Controls is an entry of its arrow menu. The mouse
+-- used to be looked up under controls_button as well, which it does not have, so somebody
+-- who shows the mouse only never saw the tutorial.
+local FIRST_HINT_TARGETS = {
+    { frame = "keyboard_frame", button = "controls_button", text = "Click here to begin!" },
+    { frame = "mouse_image", button = "menu_button", text = "Click here, then Controls" },
+    { frame = "controller_frame", button = "controls_button", text = "Click here to begin!" },
+}
+
+-- First hint: on the first device on screen. Called by addon:load until one was shown.
+function addon:create_tutorial_frame1()
+    local frame, button, text
+    for _, target in ipairs(FIRST_HINT_TARGETS) do
+        local candidate = addon[target.frame] and addon[target.frame][target.button]
+        if candidate and candidate:IsVisible() then
+            frame, button, text = addon[target.frame], candidate, target.text
+            break
+        end
+    end
+    if not button then
+        return
+    end
+
+    -- One from before a Full Reset.
+    if first_hint then
+        first_hint:Hide()
+    end
+    first_hint = create_hint(frame, text)
+    first_hint:SetPoint("BOTTOM", button, "CENTER", 0, 70)
+    local arrow, from_template = create_arrow(first_hint, "Down")
+    arrow:SetPoint("TOP", first_hint, "CENTER", 0, from_template and 0 or 23)
+    addon.tutorial_frame1 = first_hint
+
+    if not hooked[button] then
+        hooked[button] = true
+        button:HookScript("OnClick", function()
+            if first_hint then
+                first_hint:Hide()
+            end
+        end)
+    end
 
     addon.tutorial_frame1_created = true
+end
+
+-- Second hint: next to the layout menu of the Controls window, for the tab that is shown.
+-- Called whenever that menu is put in place (addon:switch_layout_selector); clicking the
+-- menu completes the tutorial.
+function addon:UpdateTutorialLayoutHint()
+    if keyui_settings.tutorial_completed == true then
+        if layout_hint then
+            layout_hint:Hide()
+        end
+        return
+    end
+
+    local controls = addon.controls_frame
+    local selector = addon[tostring(addon.active_control_tab) .. "_selector"]
+    if not controls or not selector or not selector:IsVisible() then
+        return
+    end
+
+    -- The Controls window is open, whichever way it was found.
+    if first_hint then
+        first_hint:Hide()
+    end
+
+    -- A profile import or a reset builds the Controls window anew.
+    if not layout_hint or layout_hint:GetParent() ~= controls then
+        if layout_hint then
+            layout_hint:Hide()
+        end
+        layout_hint = create_hint(controls, "Click to select a layout")
+        local arrow, from_template = create_arrow(layout_hint, "Left")
+        if from_template then
+            arrow:SetFrameStrata("TOOLTIP")
+        end
+        layout_hint.arrow = arrow
+        addon.tutorial_frame2 = layout_hint
+    end
+    layout_hint:ClearAllPoints()
+    layout_hint:SetPoint("LEFT", selector, "RIGHT", 70, 0)
+    layout_hint.arrow:ClearAllPoints()
+    layout_hint.arrow:SetPoint("LEFT", selector, "RIGHT", 30, 0)
+    layout_hint:Show()
+
+    if not hooked[selector] then
+        hooked[selector] = true
+        selector:HookScript("OnClick", function()
+            if layout_hint and layout_hint:IsShown() then
+                layout_hint:Hide()
+                keyui_settings.tutorial_completed = true
+            end
+        end)
+    end
+
+    addon.tutorial_frame2_created = true
 end

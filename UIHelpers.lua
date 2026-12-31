@@ -598,6 +598,19 @@ local function layouts_equal(a, b)
     return true
 end
 
+-- Whether a device has a key on screen that save_*_layout would save (they save the
+-- visible keys). False, with a line in chat, when it has none: the device frame is closed,
+-- or every key was removed. Saving then wrote a layout without keys and made it current.
+function addon:HasKeysToSave(device)
+    for _, button in ipairs(addon["keys_" .. device] or {}) do
+        if button:IsVisible() then
+            return true
+        end
+    end
+    print("KeyUI: This layout has no keys on screen, so there is nothing to save.")
+    return false
+end
+
 -- Whether two layout tables hold the same keys (deep comparison).
 function addon:LayoutsEqual(a, b)
     return layouts_equal(a, b)

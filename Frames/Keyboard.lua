@@ -277,6 +277,9 @@ end
 -- Returns true once saved, false for a refused name, "pending" while the player is asked
 -- whether to replace another custom layout (`force` skips that question).
 function addon:save_keyboard_layout(layout_name, force)
+    if not addon:HasKeysToSave("keyboard") then
+        return false
+    end
     local name, pending = addon:CheckLayoutSaveName("keyboard", layout_name, force)
     if not name then
         return pending or false
@@ -387,6 +390,7 @@ function addon:discard_keyboard_changes()
     if not addon:GetEditedDevice() then
         addon:HideEditResumePrompt()
     end
+    addon:HideLayoutEditDialogs()
 
     if needs_rebuild then
         addon:refresh_layouts()

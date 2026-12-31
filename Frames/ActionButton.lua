@@ -564,6 +564,19 @@ local function has_spell_alert_template()
     return spell_alert_template_available
 end
 
+-- The glow frames are built once per key and sized from its icon. The icon changes its
+-- size with the key style, and a key from the pool comes back with the size of another
+-- layout, so the size is set again whenever a glow is shown or kept.
+local function fit_proc_glow(button)
+    local iw, ih = button.icon:GetSize()
+    if button.KeyUI_ProcAltGlow then
+        button.KeyUI_ProcAltGlow:SetSize(iw * 1.1, ih * 1.1)
+    end
+    if button.SpellActivationAlert then
+        button.SpellActivationAlert:SetSize(iw * 1.4, ih * 1.4)
+    end
+end
+
 -- Show proc glow on button. useAltGlow=true → ProcAltGlow (dezenter Rahmen),
 -- useAltGlow=false → volle Burst-Animation (OneButton-Atlas für Assist-Buttons).
 function addon:ShowButtonProcGlow(button, useAltGlow)
@@ -587,6 +600,7 @@ function addon:ShowButtonProcGlow(button, useAltGlow)
             end
             -- Hide full-burst if it was previously showing
             if button.SpellActivationAlert then button.SpellActivationAlert:Hide() end
+            fit_proc_glow(button)
             button.KeyUI_ProcAltGlow:Show()
             button.proc_glow = "alt"
             return
@@ -603,6 +617,7 @@ function addon:ShowButtonProcGlow(button, useAltGlow)
         end
         -- Hide alt glow if it was previously showing
         if button.KeyUI_ProcAltGlow then button.KeyUI_ProcAltGlow:Hide() end
+        fit_proc_glow(button)
         local alert = button.SpellActivationAlert
         -- Use OneButton atlas for assist buttons, standard flipbook for normal spell buttons
         local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
@@ -672,6 +687,9 @@ function addon:UpdateButtonProcGlow(button)
     end
     -- Another action under the same kind of glow starts it afresh; a plain redraw does not.
     if wanted == button.proc_glow and button.proc_glow_slot == button.active_slot then
+        if wanted then
+            fit_proc_glow(button)
+        end
         return
     end
     if wanted then

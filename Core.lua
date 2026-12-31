@@ -811,11 +811,20 @@ local function deserialize_value(data, index, depth, parse_state)
     end
 end
 
+-- Saved with the settings, but no part of a profile: they say where this installation
+-- stands, not how KeyUI is set up. Left out of an export, and an import leaves them alone
+-- (profiles exported before this carry them).
+local PROFILE_LOCAL_SETTINGS = { "performance_debug", "tutorial_completed" }
+
 function addon:BuildProfileSnapshot()
+    local settings = deep_copy(keyui_settings)
+    for _, key in ipairs(PROFILE_LOCAL_SETTINGS) do
+        settings[key] = nil
+    end
     return {
         version = PROFILE_EXPORT_VERSION,
         schemaVersion = addon.SETTINGS_SCHEMA_VERSION or 1,
-        settings = deep_copy(keyui_settings),
+        settings = settings,
     }
 end
 
@@ -869,9 +878,16 @@ function addon:ApplyProfileSnapshot(snapshot)
     -- LibDBIcon keeps the minimap table it was given at login and writes the button's
     -- position there, so that table stays and only its content is replaced.
     local minimap_db = keyui_settings.minimap
+    local local_settings = {}
+    for _, key in ipairs(PROFILE_LOCAL_SETTINGS) do
+        local_settings[key] = keyui_settings[key]
+    end
     wipe(keyui_settings)
     for key, value in pairs(sanitized) do
         keyui_settings[key] = value
+    end
+    for _, key in ipairs(PROFILE_LOCAL_SETTINGS) do
+        keyui_settings[key] = local_settings[key]
     end
     if type(minimap_db) == "table" and type(sanitized.minimap) == "table" then
         wipe(minimap_db)
@@ -1331,7 +1347,10 @@ function addon:ShowLayoutExportPopup(layout_type, layout_name, layout_data)
         return
     end
 
-    StaticPopup_Show("KEYUI_EXPORT_LAYOUT", nil, nil, {
+    -- The device and the name go in as text arguments, which the client formats into the
+    -- dialog text and sizes the dialog for. The dialog used to set them in OnShow on
+    -- self.text, a field no client has (it is Text), so they never showed.
+    StaticPopup_Show("KEYUI_EXPORT_LAYOUT", layout_type_labels[layout_type] or "KeyUI", layout_name or "Layout", {
         payload = encoded,
         name = layout_name,
         layoutType = layout_type,
@@ -1339,7 +1358,7 @@ function addon:ShowLayoutExportPopup(layout_type, layout_name, layout_data)
 end
 
 function addon:ShowLayoutImportPopup(layout_type)
-    StaticPopup_Show("KEYUI_IMPORT_LAYOUT", nil, nil, {
+    StaticPopup_Show("KEYUI_IMPORT_LAYOUT", layout_type_labels[layout_type] or "KeyUI", nil, {
         layoutType = layout_type,
     })
 end
@@ -1424,6 +1443,16 @@ function addon:DiscardControlWidgets()
         self[field] = nil
     end
     self:ReleaseFontStrings(discarded)
+
+    -- The modifier checkboxes went with the Controls window, so what they pinned goes too.
+    -- The next window comes up unticked; after a profile import the keys stayed on the
+    -- pinned layer with no ticked checkbox to take them off it. A modifier held on the
+    -- keyboard is read again when KeyUI opens (sync_modifiers_from_keyboard).
+    self.modif = { ALT = false, CTRL = false, SHIFT = false }
+    self.alt_checkbox = false
+    self.ctrl_checkbox = false
+    self.shift_checkbox = false
+    self:update_modifier_string()
 end
 
 local function hide_resettable_frames(self)
@@ -2186,10 +2215,19 @@ function addon:FlushDeferredUiUpdates()
     local should_refresh_layouts = deferred.refresh_layouts == true
     local should_apply_click_through = deferred.apply_click_through == true
     local should_apply_key_style = deferred.key_style == true
+    local should_apply_device_shown = deferred.device_shown == true
 
     deferred.refresh_layouts = false
     deferred.apply_click_through = false
     deferred.key_style = false
+    deferred.device_shown = false
+
+    -- First: a device that comes up here is drawn by its own refresh_layouts.
+    if should_apply_device_shown then
+        for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
+            self:ApplyDeviceShown(device)
+        end
+    end
 
     if should_apply_key_style then
         self:ApplyKeyStyleToAll()
@@ -2313,6 +2351,61 @@ function addon:show_frames(devices)
     addon:ApplyFrameBackgrounds()
     addon:ApplyFrameButtonsMode()
     addon:ApplyClickThrough()
+end
+
+-- The frame that stands for a device being on screen (frame_shown), by device.
+local DEVICE_FRAME_FIELDS = {
+    keyboard = "keyboard_frame",
+    mouse = "mouse_image",
+    controller = "controller_frame",
+}
+
+-- Options -> Show Keyboard / Mouse / Controller. The setting says which devices KeyUI
+-- opens with; an open KeyUI follows it at once. Bound straight to the saved variable, the
+-- checkboxes used to do nothing until KeyUI was closed and opened again.
+function addon:SetDeviceShown(device, shown)
+    if not DEVICE_FRAME_FIELDS[device] then
+        return
+    end
+    keyui_settings["show_" .. device] = shown == true
+    addon:ApplyDeviceShown(device)
+end
+
+-- Shows or hides the frame of one device of an open KeyUI as its show_* setting says.
+-- Only the device asked about: another one closed with its Close tab stays closed.
+function addon:ApplyDeviceShown(device)
+    -- Closed, or hidden for a fight: the setting is read when KeyUI opens.
+    if not addon.open then
+        return
+    end
+    -- The device frames parent secure buttons.
+    if is_in_combat_lockdown() then
+        addon:MarkDeferredUiUpdate("device_shown")
+        return
+    end
+
+    local frame_field = DEVICE_FRAME_FIELDS[device]
+    local want = keyui_settings["show_" .. device] == true
+    if want == frame_shown(addon[frame_field]) then
+        return
+    end
+
+    if want then
+        addon:show_frames({ [device] = true })
+        -- As addon:load does: the layout by name while no layout menu has been built.
+        if not addon[device .. "_selector"] then
+            addon["generate_" .. device .. "_layout"](addon, (next(keyui_settings["layout_current_" .. device])))
+        end
+        addon:refresh_layouts()
+        addon:ReleaseKeyCapture()
+    else
+        -- As the device's Close tab does.
+        addon["discard_" .. device .. "_changes"](addon)
+        if addon.controls_frame then
+            addon.controls_frame:Hide()
+        end
+        addon:SafeHideFrame(addon[frame_field])
+    end
 end
 
 -- Apply click-through state to visualization frames and their child key buttons
@@ -3120,6 +3213,11 @@ local function on_frame_hide(self)
 
         -- Discard the editor changes of every device when closing
         addon:DiscardLayoutEdits()
+        -- The name dialog of a layout with no key touched yet: no edit to discard, and
+        -- nothing else takes it off the screen.
+        if addon.HideLayoutEditDialogs then
+            addon:HideLayoutEditDialogs()
+        end
     end
 end
 
@@ -7096,14 +7194,16 @@ function addon:ToggleControlsFromCommand()
         end
     end
 
+    -- By the frame on screen, not by the show_* setting: a device closed with its Close
+    -- tab has no tab in the Controls window (update_tab_visibility).
     local devices = {
-        { keyui_settings.show_keyboard, addon.keyboard_frame, "keyboard" },
-        { keyui_settings.show_mouse, addon.mouse_image, "mouse" },
-        { keyui_settings.show_controller, addon.controller_frame, "controller" },
+        { addon.keyboard_frame, "keyboard" },
+        { addon.mouse_image, "mouse" },
+        { addon.controller_frame, "controller" },
     }
     for _, device in ipairs(devices) do
-        if device[1] and device[2] then
-            addon:ToggleControlsFrame(device[2], device[3])
+        if frame_shown(device[1]) then
+            addon:ToggleControlsFrame(device[1], device[2])
             return
         end
     end
@@ -7115,6 +7215,7 @@ SLASH_KeyUI1 = "/kui"
 SLASH_KeyUI2 = "/keyui"
 local function print_keyui_command_help()
     print("KeyUI: /keyui")
+    print("KeyUI: /keyui open")
     print("KeyUI: /keyui help")
     print("KeyUI: /keyui options")
     print("KeyUI: /keyui controls")
@@ -7286,7 +7387,7 @@ StaticPopupDialogs["KEYUI_IMPORT_PROFILE"] = {
 }
 
 StaticPopupDialogs["KEYUI_EXPORT_LAYOUT"] = {
-    text = "Copy the layout string below.",
+    text = "Copy the %s layout '%s' string below:",
     button1 = CLOSE,
     hasEditBox = true,
     -- Popups are pooled, and the client applies maxLetters only when a dialog sets it
@@ -7303,12 +7404,6 @@ StaticPopupDialogs["KEYUI_EXPORT_LAYOUT"] = {
             return
         end
 
-        local layout_label = data and layout_type_labels[data.layoutType] or "KeyUI"
-        local layout_name = data and data.name or "Layout"
-        if self.text then
-            self.text:SetFormattedText("Copy the %s layout '%s' string below:", layout_label, layout_name)
-        end
-
         editBox:SetText(data and data.payload or "Failed to build layout string.")
         editBox:SetFocus()
         editBox:HighlightText()
@@ -7322,7 +7417,7 @@ StaticPopupDialogs["KEYUI_EXPORT_LAYOUT"] = {
 }
 
 StaticPopupDialogs["KEYUI_IMPORT_LAYOUT"] = {
-    text = "Paste a layout string below:",
+    text = "Paste a %s layout string to import:",
     button1 = ACCEPT,
     button2 = CANCEL,
     hasEditBox = true,
@@ -7338,11 +7433,6 @@ StaticPopupDialogs["KEYUI_IMPORT_LAYOUT"] = {
         local editBox = self.editBox or self.EditBox
         if not editBox then
             return
-        end
-
-        local layout_label = data and layout_type_labels[data.layoutType] or "KeyUI"
-        if self.text then
-            self.text:SetFormattedText("Paste a %s layout string to import:", layout_label)
         end
 
         editBox:SetText("")
@@ -7397,6 +7487,9 @@ StaticPopupDialogs["KEYUI_LAYOUT_RENAME"] = {
         local ok, err = addon:RenameLayout(layout_type, old_name, new_name)
         if not ok then
             print(("KeyUI: Unable to rename layout - %s"):format(err or "Unknown error"))
+            -- Truthy keeps the popup up (StaticPopup_OnClick on every client), with the
+            -- name still in it; it used to close and the name had to be typed again.
+            return true
         else
             self:Hide()
         end
@@ -7474,6 +7567,8 @@ StaticPopupDialogs["KEYUI_LAYOUT_COPY"] = {
         local ok, err = addon:CopyLayout(layout_type, source_name, new_name)
         if not ok then
             print(("KeyUI: Unable to copy layout - %s"):format(err or "Unknown error"))
+            -- As for the rename: the popup stays, with the name still in it.
+            return true
         else
             self:Hide()
         end

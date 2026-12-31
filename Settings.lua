@@ -33,39 +33,41 @@ local function InitializeSettingsPanel()
     )
     Settings.CreateCheckbox(category, minimapSetting, "Show or hide the minimap button")
 
+    -- Show Keyboard / Mouse / Controller: which devices KeyUI opens with. Proxy settings,
+    -- so that an open KeyUI shows or hides the device at once (addon:SetDeviceShown).
     -- Show Keyboard Setting
-    local showKeyboardSetting = Settings.RegisterAddOnSetting(
+    local showKeyboardSetting = Settings.RegisterProxySetting(
         category,
         "KEYUI_SHOW_KEYBOARD",
-        "show_keyboard",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Keyboard",
-        Settings.Default.False
+        Settings.Default.False,
+        function() return keyui_settings.show_keyboard == true end,
+        function(value) addon:SetDeviceShown("keyboard", value) end
     )
     Settings.CreateCheckbox(category, showKeyboardSetting, "Show or hide the keyboard frame")
 
     -- Show Mouse Setting
-    local showMouseSetting = Settings.RegisterAddOnSetting(
+    local showMouseSetting = Settings.RegisterProxySetting(
         category,
         "KEYUI_SHOW_MOUSE",
-        "show_mouse",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Mouse",
-        Settings.Default.False
+        Settings.Default.False,
+        function() return keyui_settings.show_mouse == true end,
+        function(value) addon:SetDeviceShown("mouse", value) end
     )
     Settings.CreateCheckbox(category, showMouseSetting, "Show or hide the mouse frame")
 
     -- Show Controller Setting
-    local showControllerSetting = Settings.RegisterAddOnSetting(
+    local showControllerSetting = Settings.RegisterProxySetting(
         category,
         "KEYUI_SHOW_CONTROLLER",
-        "show_controller",
-        keyui_settings,
         Settings.VarType.Boolean,
         "Show Controller",
-        Settings.Default.False
+        Settings.Default.False,
+        function() return keyui_settings.show_controller == true end,
+        function(value) addon:SetDeviceShown("controller", value) end
     )
     Settings.CreateCheckbox(category, showControllerSetting, "Show or hide the controller frame")
 

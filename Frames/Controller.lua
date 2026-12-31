@@ -1,5 +1,8 @@
 local _, addon = ...
 
+-- Width of the controller frame, unless the picture of a controller family names its own.
+addon.CONTROLLER_FRAME_WIDTH = 950
+
 -- Use centralized version detection from VersionCompat.lua
 local USE_ATLAS = addon.VERSION.USE_ATLAS
 
@@ -30,7 +33,7 @@ function addon:create_controller_frame()
     end
 
     -- Set initial size and hide frame
-    controller_frame:SetWidth(950)
+    controller_frame:SetWidth(addon.CONTROLLER_FRAME_WIDTH)
     controller_frame:SetHeight(500)
     controller_frame:Hide()
 
@@ -311,9 +314,9 @@ function addon:create_controller_image()
     end
 
     frame:SetHeight(artwork.height)
-    if artwork.width then
-        frame:SetWidth(artwork.width)
-    end
+    -- Every time: a picture without a width of its own (xbox, ds4) kept the 920 of a
+    -- ds5 or deck layout shown before it.
+    frame:SetWidth(artwork.width or addon.CONTROLLER_FRAME_WIDTH)
     frame.edit_frame:SetSize(frame:GetWidth(), frame:GetHeight())
 
     return controller_image
@@ -349,6 +352,9 @@ end
 -- Returns true once saved, false for a refused name, "pending" while the player is asked
 -- whether to replace another custom layout (`force` skips that question).
 function addon:save_controller_layout(layout_name, force)
+    if not addon:HasKeysToSave("controller") then
+        return false
+    end
     local name, pending = addon:CheckLayoutSaveName("controller", layout_name, force)
     if not name then
         return pending or false
@@ -428,6 +434,7 @@ function addon:discard_controller_changes()
     if not addon:GetEditedDevice() then
         addon:HideEditResumePrompt()
     end
+    addon:HideLayoutEditDialogs()
 
     if needs_rebuild then
         addon:refresh_layouts()
@@ -530,6 +537,8 @@ function addon:create_controller_buttons(index)
     controller_button.border = border
 
     controller_button:SetMovable(true)
+    -- As the keyboard and mouse keys: a key dragged in edit mode stays on the screen.
+    controller_button:SetClampedToScreen(true)
     controller_button:EnableMouse(true)
     -- Keyboard, wheel and gamepad input only while hovered in edit mode; see
     -- SetKeyCaptureEnabled.

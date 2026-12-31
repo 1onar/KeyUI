@@ -92,10 +92,20 @@ function addon:InitializeKeyBindSettings()
     keyui_settings.layout_edited_keyboard = keyui_settings.layout_edited_keyboard or {}
     keyui_settings.layout_edited_mouse = keyui_settings.layout_edited_mouse or {}
     keyui_settings.layout_edited_controller = keyui_settings.layout_edited_controller or {}
+
+    -- A layout whose rows are not numbered 1..n would raise in the key generators.
+    if self.RepairSavedLayouts then
+        self:RepairSavedLayouts(keyui_settings)
+    end
 end
 
 -- Initialize all settings
 function addon:InitializeSettings()
+    -- The saved variables load after this file ran. A file edited by hand or damaged can
+    -- leave something else than a table here; start over then, every line below indexes it.
+    if type(keyui_settings) ~= "table" then
+        keyui_settings = {}
+    end
     self:InitializeGeneralSettings()
     self:InitializeKeyBindSettings()
 end
