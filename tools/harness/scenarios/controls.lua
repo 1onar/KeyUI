@@ -388,6 +388,29 @@ T.case("the name dialog of the layout editor", function()
         "saved: dialog %s, layout %s, window %s, locked %s", tostring(dialog:IsShown()),
         tostring(keyui_settings.layout_edited_mouse.Named ~= nil), tostring(controls:IsShown()), tostring(addon.mouse_locked))
 
+    -- The frame being edited wears its edit border: from Edit Layout on, through the name
+    -- dialog and back, until the edit is saved or given up.
+    for _, entry in ipairs({ { "keyboard", "keyboard_frame" }, { "mouse", "mouse_image" }, { "controller", "controller_frame" } }) do
+        local device, border = entry[1], addon[entry[2]].edit_frame
+        open_controls(device)
+        T.check(not border:IsShown(), "%s: the edit border is lit before the edit", device)
+        controls.edit_layout_button:Click()
+        T.check(border:IsShown() and addon[device .. "_locked"] == false and addon.edit_layout_dialog.title:GetText()
+            == "Edit " .. device:sub(1, 1):upper() .. device:sub(2) .. " Layout",
+            "%s: Edit Layout leaves the border %s, locked %s, the dialog titled %s", device, tostring(border:IsShown()),
+            tostring(addon[device .. "_locked"]), tostring(addon.edit_layout_dialog.title:GetText()))
+        addon.edit_layout_dialog.save_button:Click()
+        T.check(border:IsShown() and addon[device .. "_locked"] == true, "%s: naming leaves the border %s, locked %s",
+            device, tostring(border:IsShown()), tostring(addon[device .. "_locked"]))
+        addon.name_input_dialog.cancel_button:Click()
+        T.check(border:IsShown() and addon[device .. "_locked"] == false, "%s: back from naming the border is %s, locked %s",
+            device, tostring(border:IsShown()), tostring(addon[device .. "_locked"]))
+        addon.edit_layout_dialog.cancel_button:Click()
+        T.check(not border:IsShown() and addon[device .. "_locked"] == true, "%s: Cancel leaves the border %s, locked %s",
+            device, tostring(border:IsShown()), tostring(addon[device .. "_locked"]))
+    end
+    open_controls("mouse")
+
     -- The dialogs can be moved like the window.
     controls.edit_layout_button:Click()
     for _, frame in ipairs({ addon.edit_layout_dialog }) do

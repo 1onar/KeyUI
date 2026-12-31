@@ -3,6 +3,29 @@ local _, addon = ...
 -- Editing a layout: the Edit Layout dialog, the dialog that asks for the name, and the
 -- question about an edit that a fight interrupted.
 
+-- Starts, or takes up again, the edit of a device's layout: shows the Edit Layout dialog,
+-- unlocks the keys and lights the frame's edit border. The Edit Layout button and Cancel in
+-- the name dialog come here. Saving (addon:SaveDeviceLayout) and discarding
+-- (addon:DiscardLayoutChanges) end it.
+function addon:BeginLayoutEdit(device)
+    if not addon.edit_layout_dialog then
+        addon:create_edit_layout_dialog()
+    else
+        addon.edit_layout_dialog:Show()
+    end
+
+    local info = addon.DEVICES[device]
+    if not info then
+        return
+    end
+    addon[info.locked] = false
+
+    local frame = addon[info.frame]
+    if frame and frame.edit_frame then
+        frame.edit_frame:Show()
+    end
+end
+
 -- Define the function to show the Name Input dialog
 function addon:create_name_input_dialog()
 
@@ -127,34 +150,7 @@ function addon:create_name_input_dialog()
     name_input_frame.cancel_button:SetScript("OnClick", function()
         name_input_frame:Hide()
 
-        if not addon.edit_layout_dialog then
-            addon:create_edit_layout_dialog()
-        else
-            addon.edit_layout_dialog:Show()
-        end
-
-        if addon.active_control_tab == "keyboard" then
-            addon.keyboard_locked = false
-
-            if addon.keyboard_frame and addon.keyboard_frame.edit_frame then
-                addon.keyboard_frame.edit_frame:Show()
-            end
-
-        elseif addon.active_control_tab == "mouse" then
-            addon.mouse_locked = false
-
-            if addon.mouse_image and addon.mouse_image.edit_frame then
-                addon.mouse_image.edit_frame:Show()
-            end
-
-        elseif addon.active_control_tab == "controller" then
-            addon.controller_locked = false
-
-            if addon.controller_frame and addon.controller_frame.edit_frame then
-                addon.controller_frame.edit_frame:Show()
-            end
-
-        end
+        addon:BeginLayoutEdit(addon.active_control_tab)
     end)
 
     addon.name_input_dialog = name_input_frame
@@ -251,12 +247,10 @@ function addon:create_edit_layout_dialog()
 
         addon.name_input_dialog:Show()
 
-        if addon.active_control_tab == "keyboard" then
-            addon.keyboard_locked = true
-        elseif addon.active_control_tab == "mouse" then
-            addon.mouse_locked = true
-        elseif addon.active_control_tab == "controller" then
-            addon.controller_locked = true
+        -- The keys stay where they are while the layout is given its name.
+        local info = addon.DEVICES[addon.active_control_tab]
+        if info then
+            addon[info.locked] = true
         end
         -- The key still under the pointer gets no OnLeave; stop it taking key input now.
         addon:ReleaseKeyCapture()
