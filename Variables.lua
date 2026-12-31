@@ -110,6 +110,10 @@ function addon:InitializeSettings()
     self:InitializeKeyBindSettings()
 end
 
+-- What the files of Core/ share with each other (helpers that are locals of one file and
+-- needed in another). Not an interface: nothing outside KeyUI should read it.
+addon.internal = {}
+
 -- Initialize global variables
 addon.keys_keyboard = {}
 addon.keys_mouse = {}
