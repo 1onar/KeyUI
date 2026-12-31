@@ -354,7 +354,43 @@ T.case("procs with Assisted Combat", function()
     S.procs[116] = nil
     update("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 116)
     T.check(two.proc_glow == nil, "the glow outlives the proc")
+
+    -- Two rotation spells with a proc: the Assisted Combat key glows until both are over.
+    S.assisted.rotation = { 133, 116 }
+    S.procs[133] = true
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 133)
+    S.procs[116] = true
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 116)
+    T.check(five.proc_glow == "full" and one.proc_glow == "alt" and two.proc_glow == "alt",
+        "two rotation procs: %s, %s, %s", tostring(five.proc_glow), tostring(one.proc_glow), tostring(two.proc_glow))
+    S.procs[133] = nil
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 133)
+    T.check(five.proc_glow == "full" and five.SpellActivationAlert:IsShown(),
+        "the Assisted Combat key glows %s with one of two procs left", tostring(five.proc_glow))
+    T.check(one.proc_glow == nil and two.proc_glow == "alt", "one of two procs over: %s, %s",
+        tostring(one.proc_glow), tostring(two.proc_glow))
+    S.procs[116] = nil
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 116)
+    T.check(five.proc_glow == nil and two.proc_glow == nil, "both procs over: %s, %s",
+        tostring(five.proc_glow), tostring(two.proc_glow))
     S.assisted = nil
+
+    -- The event counts for its spell, whatever IsSpellOverlayed says at that moment.
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 116)
+    T.check(two.proc_glow == "full", "a proc the client does not list yet: %s", tostring(two.proc_glow))
+    S.procs[116] = true
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 116)
+    T.check(two.proc_glow == nil, "a proc the client still lists: %s", tostring(two.proc_glow))
+    S.procs[116] = nil
+
+    -- With Proc Glow off an event lights nothing.
+    keyui_settings.show_proc_glow = false
+    S.procs[116] = true
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 116)
+    T.check(two.proc_glow == nil, "Proc Glow off: %s", tostring(two.proc_glow))
+    keyui_settings.show_proc_glow = true
+    S.procs[116] = nil
+    update("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 116)
 end)
 
 T.case("Assisted Combat in the key menu", function()

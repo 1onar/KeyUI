@@ -778,9 +778,20 @@ function addon:HideButtonProcGlow(button)
     end
 end
 
+-- Whether `spellID` has a proc. A spell that a GLOW_SHOW or GLOW_HIDE event has just
+-- reported is taken at the event's word: the client's own action buttons go by the event
+-- as well (ActionBarActionButtonMixin:OnEvent), so nothing says that IsSpellOverlayed has
+-- followed by the time the event fires.
+local function has_proc(spellID, event_spell, event_state)
+    if event_spell ~= nil and spellID == event_spell then
+        return event_state
+    end
+    return C_SpellActivationOverlay.IsSpellOverlayed(spellID)
+end
+
 -- Whether the slot the key shows has a proc right now, and whether it gets the subtle
 -- ring instead of the burst. Follows ActionBarActionButtonMixin:UpdateSpellAlert.
-local function wanted_proc_glow(button)
+local function wanted_proc_glow(button, event_spell, event_state)
     local slot = button.active_slot
     if not slot or not button.icon:IsShown() or not (HasAction and HasAction(slot)) then
         return nil
@@ -792,7 +803,7 @@ local function wanted_proc_glow(button)
         -- GetActionInfo names no spell for this slot; any rotation spell with a proc counts.
         if C_AssistedCombat and C_AssistedCombat.GetRotationSpells then
             for _, spellID in ipairs(C_AssistedCombat.GetRotationSpells()) do
-                if C_SpellActivationOverlay.IsSpellOverlayed(spellID) then
+                if has_proc(spellID, event_spell, event_state) then
                     return "full"
                 end
             end
@@ -801,19 +812,19 @@ local function wanted_proc_glow(button)
     end
     local action_type, id = GetActionInfo(slot)
     if (action_type == "spell" or action_type == "macro") and id
-        and C_SpellActivationOverlay.IsSpellOverlayed(id) then
+        and has_proc(id, event_spell, event_state) then
         return KeyUI_ShouldDowngradeAlert(id) and "alt" or "full"
     end
     return nil
 end
 
--- Brings the glow in line with the slot the key shows now. The GLOW_SHOW/GLOW_HIDE events
--- below only reach keys that show the spell when they fire, so a key that changes its slot
--- (modifier, page, form) needs this, or it keeps the glow of the slot it had before.
-function addon:UpdateButtonProcGlow(button)
+-- Brings the glow in line with the slot the key shows now: after a redraw, when the key
+-- changes its slot (modifier, page, form), and when a proc comes up or ends. For the last
+-- two, event_spell and event_state (true: came up) name what the event reported.
+function addon:UpdateButtonProcGlow(button, event_spell, event_state)
     local wanted
     if keyui_settings.show_actionbar_mode and keyui_settings.show_proc_glow then
-        wanted = wanted_proc_glow(button)
+        wanted = wanted_proc_glow(button, event_spell, event_state)
     end
     -- Another action under the same kind of glow starts it afresh; a plain redraw does not.
     if wanted == button.proc_glow and button.proc_glow_slot == button.active_slot then
@@ -830,59 +841,15 @@ function addon:UpdateButtonProcGlow(button)
     button.proc_glow_slot = button.active_slot
 end
 
--- A proc on `spellID` came up: lights the key if it shows that spell.
-local function show_proc_glow_for_spell(b, spellID, downgrade)
-    if b.active_slot and HasAction and HasAction(b.active_slot) then
-        -- Identify assist buttons first; they need a different trigger condition.
-        local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
-                         C_ActionBar.IsAssistedCombatAction(b.active_slot)
-        if isAssist then
-            -- downgrade=true means: assist is active AND spellID is in the rotation.
-            -- The assist button IS showing that rotation spell → show full burst on it.
-            -- (GetActionInfo on assist slots returns nil, so we can't match by spellID.)
-            if downgrade then
-                addon:ShowButtonProcGlow(b, false)  -- assist: always full burst
-                b.proc_glow_slot = b.active_slot
-            end
-        else
-            local atype, aid = GetActionInfo(b.active_slot)
-            if (atype == "spell" or atype == "macro") and aid == spellID then
-                addon:ShowButtonProcGlow(b, downgrade)
-                b.proc_glow_slot = b.active_slot
-            end
-        end
-    end
-end
-
--- Called when SPELL_ACTIVATION_OVERLAY_GLOW_SHOW fires with a spellID.
+-- SPELL_ACTIVATION_OVERLAY_GLOW_SHOW and _HIDE. Every key is brought in line with all the
+-- procs that are up, not only with the one of the event: the Assisted Combat key glows
+-- for any rotation spell, and used to lose its glow when one of two such procs ended.
 function addon:HandleProcGlowShow(spellID)
-    if not keyui_settings.show_actionbar_mode or not keyui_settings.show_proc_glow then return end
-    addon:ForEachKey(show_proc_glow_for_spell, false, spellID, KeyUI_ShouldDowngradeAlert(spellID))
+    addon:ForEachKey("UpdateButtonProcGlow", false, spellID, true)
 end
 
--- The proc on `spellID` is over: takes the glow off the key that shows that spell.
-local function hide_proc_glow_for_spell(b, spellID)
-    if b.active_slot then
-        local isAssist = C_ActionBar and C_ActionBar.IsAssistedCombatAction and
-                         C_ActionBar.IsAssistedCombatAction(b.active_slot)
-        if isAssist then
-            -- Mirror the show-logic: hide when downgrade=true (assist active + rotation spell)
-            local downgrade = KeyUI_ShouldDowngradeAlert(spellID)
-            if downgrade then
-                addon:HideButtonProcGlow(b)
-            end
-        else
-            local atype, aid = GetActionInfo(b.active_slot)
-            if (atype == "spell" or atype == "macro") and aid == spellID then
-                addon:HideButtonProcGlow(b)
-            end
-        end
-    end
-end
-
--- Called when SPELL_ACTIVATION_OVERLAY_GLOW_HIDE fires with a spellID.
 function addon:HandleProcGlowHide(spellID)
-    addon:ForEachKey(hide_proc_glow_for_spell, false, spellID)
+    addon:ForEachKey("UpdateButtonProcGlow", false, spellID, false)
 end
 
 -- ---------------------------------------------------------------------------
