@@ -114,6 +114,64 @@ end
 -- needed in another). Not an interface: nothing outside KeyUI should read it.
 addon.internal = {}
 
+-- The three devices. Whatever differs between them only by a name is looked up here: the
+-- fields of the addon table and the keys of keyui_settings that belong to a device.
+--   label                 for messages ("Keyboard")
+--   keys, frame, ...      fields of the addon table: the key buttons on screen, the frame
+--                         that is shown and hidden, the edit state, the layout dropdown,
+--                         the built-in layouts
+--   show, layout_*, ...   keys of keyui_settings
+--   default_x             where the frame sits until it is moved, from the screen centre
+addon.DEVICE_ORDER = { "keyboard", "mouse", "controller" }
+addon.DEVICES = {
+    keyboard = {
+        name = "keyboard", label = "Keyboard",
+        keys = "keys_keyboard", frame = "keyboard_frame", visible = "is_keyboard_visible",
+        locked = "keyboard_locked", edited = "keys_keyboard_edited",
+        selector = "keyboard_selector", defaults = "default_keyboard_layouts",
+        show = "show_keyboard", layout_current = "layout_current_keyboard",
+        layout_edited = "layout_edited_keyboard", keybind = "key_bind_settings_keyboard",
+        position = "keyboard_position", default_x = -300,
+    },
+    mouse = {
+        name = "mouse", label = "Mouse",
+        keys = "keys_mouse", frame = "mouse_image", visible = "is_mouse_visible",
+        locked = "mouse_locked", edited = "keys_mouse_edited",
+        selector = "mouse_selector", defaults = "default_mouse_layouts",
+        show = "show_mouse", layout_current = "layout_current_mouse",
+        layout_edited = "layout_edited_mouse", keybind = "key_bind_settings_mouse",
+        position = "mouse_position", default_x = 450,
+    },
+    controller = {
+        name = "controller", label = "Controller",
+        keys = "keys_controller", frame = "controller_frame", visible = "is_controller_visible",
+        locked = "controller_locked", edited = "keys_controller_edited",
+        selector = "controller_selector", defaults = "default_controller_layouts",
+        show = "show_controller", layout_current = "layout_current_controller",
+        layout_edited = "layout_edited_controller", keybind = "key_bind_settings_controller",
+        position = "controller_position", default_x = 0,
+    },
+}
+
+-- Calls fn(button, ...) for every key of every device, keyboard first, and returns how
+-- many calls returned a true value. With on_screen_only, a device whose frame is closed
+-- is left out (its keys would be drawn for nothing).
+function addon:ForEachKey(fn, on_screen_only, ...)
+    local count = 0
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        local info = addon.DEVICES[device]
+        if not on_screen_only or addon[info.visible] ~= false then
+            local keys = addon[info.keys]
+            for i = 1, #keys do
+                if fn(keys[i], ...) then
+                    count = count + 1
+                end
+            end
+        end
+    end
+    return count
+end
+
 -- Initialize global variables
 addon.keys_keyboard = {}
 addon.keys_mouse = {}

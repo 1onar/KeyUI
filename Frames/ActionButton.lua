@@ -377,17 +377,15 @@ end
 -- Switches key input off on every key of every device, except the key the pointer is on
 -- while its device is in edit mode. Called when KeyUI opens, when a device leaves edit
 -- mode (the hovered key gets no OnLeave then) and at combat start.
-local LOCK_FIELDS = { keys_keyboard = "keyboard_locked", keys_mouse = "mouse_locked",
-    keys_controller = "controller_locked" }
 function addon:ReleaseKeyCapture()
     if InCombatLockdown() then
         return
     end
     local hovered = addon.current_hovered_button
-    for field, lock_field in pairs(LOCK_FIELDS) do
-        local keys = addon[field]
+    for _, info in pairs(addon.DEVICES) do
+        local keys = addon[info.keys]
         if keys then
-            local keep = addon[lock_field] == false and not addon.in_combat
+            local keep = addon[info.locked] == false and not addon.in_combat
             for i = 1, #keys do
                 local button = keys[i]
                 if not (keep and button == hovered) then

@@ -92,8 +92,9 @@ local RESUME_DELAY = 1.5
 -- The device ("keyboard", "mouse" or "controller") whose layout is being edited: unlocked
 -- in edit mode, or edited and waiting for its name. Nil when no edit is going on.
 function addon:GetEditedDevice()
-    for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
-        if addon[device .. "_locked"] == false or addon["keys_" .. device .. "_edited"] == true then
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        local info = addon.DEVICES[device]
+        if addon[info.locked] == false or addon[info.edited] == true then
             return device
         end
     end
@@ -132,10 +133,10 @@ function addon:Suspend()
     -- A layout on its way to a name counts as an edit even with no key touched yet (Edit
     -- Layout, Save, typing a name): otherwise nothing would bring the name dialog back.
     -- The same while KEYUI_LAYOUT_OVERWRITE asks about that name with the dialog hidden.
-    local tab = addon.active_control_tab
+    local tab = addon.DEVICES[addon.active_control_tab]
     local naming = frame_shown(addon.name_input_dialog) or StaticPopup_Visible("KEYUI_LAYOUT_OVERWRITE")
-    if naming and addon["keys_" .. tostring(tab) .. "_edited"] == false then
-        addon["keys_" .. tab .. "_edited"] = true
+    if naming and tab and addon[tab.edited] == false then
+        addon[tab.edited] = true
     end
 
     -- PLAYER_REGEN_DISABLED has ended the drags and switched key input off on every key
@@ -345,7 +346,7 @@ function addon:FlushDeferredUiUpdates()
 
     -- First: a device that comes up here is drawn by its own refresh_layouts.
     if should_apply_device_shown then
-        for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
+        for _, device in ipairs(addon.DEVICE_ORDER) do
             self:ApplyDeviceShown(device)
         end
     end

@@ -10,12 +10,19 @@ local hide_widget = internal.hide_widget
 local PROFILE_EXPORT_VERSION = 1
 local LAYOUT_EXPORT_VERSION = 1
 
-local get_layout_meta
-local layout_type_labels = {
-    keyboard = "Keyboard",
-    mouse = "Mouse",
-    controller = "Controller",
-}
+local DEVICES = addon.DEVICES
+
+-- "Keyboard" for "keyboard"; nil for anything that is not a device.
+local function device_label(device)
+    local info = DEVICES[device]
+    return info and info.label
+end
+
+-- A table of keyui_settings, created when it is missing.
+local function settings_table(field)
+    keyui_settings[field] = keyui_settings[field] or {}
+    return keyui_settings[field]
+end
 
 local MAX_LAYOUT_NAME_LENGTH = addon.MAX_LAYOUT_NAME_LENGTH or 120
 local MAX_IMPORT_STRING_LENGTH = 512 * 1024
@@ -44,17 +51,12 @@ function addon:NormalizeLayoutName(name)
     return normalize_layout_name(name)
 end
 
-local default_layout_fields = {
-    keyboard = "default_keyboard_layouts",
-    mouse = "default_mouse_layouts",
-    controller = "default_controller_layouts",
-}
-
 -- Whether `name` is the internal name of a built-in layout ("QWERTZ_100%", "xbox", ...).
 -- A custom layout under such a name used to be replaced by the built-in one the next
 -- time KeyUI opened, so no custom layout may take one.
 function addon:IsDefaultLayoutName(layout_type, name)
-    local defaults = self[default_layout_fields[layout_type] or ""]
+    local info = DEVICES[layout_type]
+    local defaults = info and self[info.defaults]
     return type(defaults) == "table" and name ~= nil and defaults[name] ~= nil
 end
 
@@ -340,12 +342,12 @@ function addon:ImportProfileString(serialized)
 end
 
 function addon:RenameLayout(layout_type, old_name, new_name)
-    local meta = get_layout_meta(layout_type)
+    local meta = DEVICES[layout_type]
     if not meta then
         return false, "Unsupported layout type."
     end
 
-    local container = meta.edited()
+    local container = settings_table(meta.layout_edited)
     local layout = container and container[old_name]
     if not layout then
         return false, "Layout not found."
@@ -367,13 +369,13 @@ function addon:RenameLayout(layout_type, old_name, new_name)
     container[new_name] = layout
     container[old_name] = nil
 
-    local current_container = meta.current()
+    local current_container = settings_table(meta.layout_current)
     if current_container[old_name] then
         current_container[new_name] = current_container[old_name]
         current_container[old_name] = nil
     end
 
-    local keybind = meta.keybind()
+    local keybind = settings_table(meta.keybind)
     if keybind.currentboard == old_name then
         keybind.currentboard = new_name
     end
@@ -383,18 +385,18 @@ function addon:RenameLayout(layout_type, old_name, new_name)
         addon[selector_field]:SetDefaultText(new_name)
     end
 
-    print(("KeyUI: Renamed %s layout '%s' to '%s'."):format(layout_type_labels[layout_type] or layout_type, old_name, new_name))
+    print(("KeyUI: Renamed %s layout '%s' to '%s'."):format(device_label(layout_type) or layout_type, old_name, new_name))
     addon:refresh_layouts()
     return true
 end
 
 function addon:CopyLayout(layout_type, source_name, new_name)
-    local meta = get_layout_meta(layout_type)
+    local meta = DEVICES[layout_type]
     if not meta then
         return false, "Unsupported layout type."
     end
 
-    local container = meta.edited()
+    local container = settings_table(meta.layout_edited)
     local source = container and container[source_name]
     if not source then
         return false, "Layout not found."
@@ -415,14 +417,14 @@ function addon:CopyLayout(layout_type, source_name, new_name)
 
     container[new_name] = deep_copy(source)
 
-    local current_container = meta.current()
+    local current_container = settings_table(meta.layout_current)
     wipe(current_container)
     current_container[new_name] = container[new_name]
     if layout_type == "controller" then
         addon:SyncControllerSystem()
     end
 
-    local keybind = meta.keybind()
+    local keybind = settings_table(meta.keybind)
     keybind.currentboard = new_name
 
     local selector_field = meta.selector
@@ -430,7 +432,7 @@ function addon:CopyLayout(layout_type, source_name, new_name)
         addon[selector_field]:SetDefaultText(new_name)
     end
 
-    print(("KeyUI: Copied %s layout '%s' to '%s'."):format(layout_type_labels[layout_type] or layout_type, source_name, new_name))
+    print(("KeyUI: Copied %s layout '%s' to '%s'."):format(device_label(layout_type) or layout_type, source_name, new_name))
     addon:refresh_layouts()
     return true
 end
@@ -450,12 +452,12 @@ function addon:CheckLayoutSaveName(layout_type, layout_name, force)
         print("KeyUI: " .. built_in_name_error(name))
         return nil
     end
-    local meta = get_layout_meta(layout_type)
-    local existing = meta and meta.edited()[name]
+    local meta = DEVICES[layout_type]
+    local existing = meta and settings_table(meta.layout_edited)[name]
     if existing and not force then
-        local active = meta.current()[name]
+        local active = settings_table(meta.layout_current)[name]
         if not (active and self:LayoutsEqual(active, existing)) then
-            StaticPopup_Show("KEYUI_LAYOUT_OVERWRITE", layout_type_labels[layout_type] or layout_type, name, {
+            StaticPopup_Show("KEYUI_LAYOUT_OVERWRITE", device_label(layout_type) or layout_type, name, {
                 layoutType = layout_type,
                 layoutName = name,
             })
@@ -518,65 +520,10 @@ function addon:DeserializeTable(serialized)
     return true, value_or_error
 end
 
-local layout_meta_map = {
-    keyboard = {
-        edited = function()
-            keyui_settings.layout_edited_keyboard = keyui_settings.layout_edited_keyboard or {}
-            return keyui_settings.layout_edited_keyboard
-        end,
-        current = function()
-            keyui_settings.layout_current_keyboard = keyui_settings.layout_current_keyboard or {}
-            return keyui_settings.layout_current_keyboard
-        end,
-        keybind = function()
-            keyui_settings.key_bind_settings_keyboard = keyui_settings.key_bind_settings_keyboard or {}
-            return keyui_settings.key_bind_settings_keyboard
-        end,
-        selector = "keyboard_selector",
-        show_setting = "show_keyboard",
-    },
-    mouse = {
-        edited = function()
-            keyui_settings.layout_edited_mouse = keyui_settings.layout_edited_mouse or {}
-            return keyui_settings.layout_edited_mouse
-        end,
-        current = function()
-            keyui_settings.layout_current_mouse = keyui_settings.layout_current_mouse or {}
-            return keyui_settings.layout_current_mouse
-        end,
-        keybind = function()
-            keyui_settings.key_bind_settings_mouse = keyui_settings.key_bind_settings_mouse or {}
-            return keyui_settings.key_bind_settings_mouse
-        end,
-        selector = "mouse_selector",
-        show_setting = "show_mouse",
-    },
-    controller = {
-        edited = function()
-            keyui_settings.layout_edited_controller = keyui_settings.layout_edited_controller or {}
-            return keyui_settings.layout_edited_controller
-        end,
-        current = function()
-            keyui_settings.layout_current_controller = keyui_settings.layout_current_controller or {}
-            return keyui_settings.layout_current_controller
-        end,
-        keybind = function()
-            keyui_settings.key_bind_settings_controller = keyui_settings.key_bind_settings_controller or {}
-            return keyui_settings.key_bind_settings_controller
-        end,
-        selector = "controller_selector",
-        show_setting = "show_controller",
-    },
-}
-
-get_layout_meta = function(layout_type)
-    return layout_meta_map[layout_type]
-end
-
 local function get_layout_container(layout_type)
-    local meta = get_layout_meta(layout_type)
+    local meta = DEVICES[layout_type]
     if not meta then return end
-    return meta.edited()
+    return settings_table(meta.layout_edited)
 end
 
 -- A free name for a new custom layout: neither taken by another custom layout nor the
@@ -680,37 +627,37 @@ function addon:ImportLayoutString(layout_type, serialized)
     end
 
     if payload.layoutType ~= layout_type then
-        local expected = layout_type_labels[layout_type] or layout_type
-        local actual = layout_type_labels[payload.layoutType] or payload.layoutType
+        local expected = device_label(layout_type) or layout_type
+        local actual = device_label(payload.layoutType) or payload.layoutType
         return false, ("Layout is for %s, not %s."):format(actual, expected)
     end
 
-    local meta = get_layout_meta(layout_type)
+    local meta = DEVICES[layout_type]
     if not meta then
         return false, "Unsupported layout category."
     end
 
-    local container = meta.edited()
+    local container = settings_table(meta.layout_edited)
 
     local base_name
     if type(payload.name) == "string" then
         base_name = self:NormalizeLayoutName(payload.name)
     end
     if not base_name then
-        base_name = ("Imported %s Layout"):format(layout_type_labels[layout_type] or "")
+        base_name = ("Imported %s Layout"):format(device_label(layout_type) or "")
     end
 
     local unique_name = ensure_unique_layout_name(container, base_name, layout_type)
     container[unique_name] = deep_copy(payload.layout)
 
-    local current_container = meta.current()
+    local current_container = settings_table(meta.layout_current)
     wipe(current_container)
     current_container[unique_name] = container[unique_name]
     if layout_type == "controller" then
         addon:SyncControllerSystem()
     end
 
-    local keybind = meta.keybind()
+    local keybind = settings_table(meta.keybind)
     keybind.currentboard = unique_name
 
     local selector_field = meta.selector
@@ -718,10 +665,10 @@ function addon:ImportLayoutString(layout_type, serialized)
         addon[selector_field]:SetDefaultText(unique_name)
     end
 
-    print(("KeyUI: Imported %s layout '%s'."):format(layout_type_labels[layout_type] or layout_type, unique_name))
+    print(("KeyUI: Imported %s layout '%s'."):format(device_label(layout_type) or layout_type, unique_name))
     if addon.open then
         addon:refresh_layouts()
-    elseif meta.show_setting and keyui_settings[meta.show_setting] then
+    elseif keyui_settings[meta.show] then
         addon:load()
     end
     return true
@@ -737,7 +684,7 @@ function addon:ShowLayoutExportPopup(layout_type, layout_name, layout_data)
     -- The device and the name go in as text arguments, which the client formats into the
     -- dialog text and sizes the dialog for. The dialog used to set them in OnShow on
     -- self.text, a field no client has (it is Text), so they never showed.
-    StaticPopup_Show("KEYUI_EXPORT_LAYOUT", layout_type_labels[layout_type] or "KeyUI", layout_name or "Layout", {
+    StaticPopup_Show("KEYUI_EXPORT_LAYOUT", device_label(layout_type) or "KeyUI", layout_name or "Layout", {
         payload = encoded,
         name = layout_name,
         layoutType = layout_type,
@@ -745,7 +692,7 @@ function addon:ShowLayoutExportPopup(layout_type, layout_name, layout_data)
 end
 
 function addon:ShowLayoutImportPopup(layout_type)
-    StaticPopup_Show("KEYUI_IMPORT_LAYOUT", layout_type_labels[layout_type] or "KeyUI", nil, {
+    StaticPopup_Show("KEYUI_IMPORT_LAYOUT", device_label(layout_type) or "KeyUI", nil, {
         layoutType = layout_type,
     })
 end

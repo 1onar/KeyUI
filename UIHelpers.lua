@@ -588,7 +588,7 @@ end
 -- visible keys). False, with a line in chat, when it has none: the device frame is closed,
 -- or every key was removed. Saving then wrote a layout without keys and made it current.
 function addon:HasKeysToSave(device)
-    for _, button in ipairs(addon["keys_" .. device] or {}) do
+    for _, button in ipairs(addon[addon.DEVICES[device].keys]) do
         if button:IsVisible() then
             return true
         end
@@ -616,18 +616,11 @@ function addon:ResolveLayoutByName(defaults, edited, current, name)
     return (type(defaults) == "table" and defaults[name]) or custom
 end
 
--- Where each device frame sits until it is moved, as an offset from the screen centre.
-local DEVICE_FRAMES = {
-    keyboard = { frame = "keyboard_frame", position = "keyboard_position", x = -300 },
-    mouse = { frame = "mouse_image", position = "mouse_position", x = 450 },
-    controller = { frame = "controller_frame", position = "controller_position", x = 0 },
-}
-
 -- Puts a device frame where its saved position says, or at its default place. For a new
 -- frame and after a profile import; not in combat, the frames parent secure buttons.
 -- The values are finite numbers or absent (NormalizeSettingTypes).
 function addon:PlaceDeviceFrame(device)
-    local info = DEVICE_FRAMES[device]
+    local info = addon.DEVICES[device]
     local frame = addon[info.frame]
     if not frame then
         return
@@ -640,7 +633,7 @@ function addon:PlaceDeviceFrame(device)
         frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", saved.x, saved.y)
         frame:SetScale(saved.scale or 1)
     else
-        frame:SetPoint("CENTER", UIParent, "CENTER", info.x, 0)
+        frame:SetPoint("CENTER", UIParent, "CENTER", info.default_x, 0)
         frame:SetScale(1)
     end
 end

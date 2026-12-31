@@ -1253,7 +1253,7 @@ local function resume_layout_edit()
     end
     addon.active_control_tab = device
 
-    if addon[device .. "_locked"] == false then
+    if addon[addon.DEVICES[device].locked] == false then
         if not addon.edit_layout_dialog then
             addon:create_edit_layout_dialog()
         end
@@ -1523,8 +1523,9 @@ end
 
 -- Deletes the custom layout `name` of one device.
 local function delete_custom_layout(device, name)
-    local edited_table = keyui_settings["layout_edited_" .. device]
-    local current_table = keyui_settings["layout_current_" .. device]
+    local info = addon.DEVICES[device]
+    local edited_table = keyui_settings[info.layout_edited]
+    local current_table = keyui_settings[info.layout_current]
     if type(edited_table) ~= "table" or type(current_table) ~= "table" or edited_table[name] == nil then
         return
     end
@@ -1539,7 +1540,7 @@ local function delete_custom_layout(device, name)
     if name == next(current_table) then
         wipe(current_table)
 
-        local selector = addon[device .. "_selector"]
+        local selector = addon[info.selector]
         if selector then
             selector:SetDefaultText("Select Layout")
             selector:Hide()

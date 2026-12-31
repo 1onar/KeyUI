@@ -163,7 +163,8 @@ function addon:UpdateTutorialLayoutHint()
     end
 
     local controls = addon.controls_frame
-    local selector = addon[tostring(addon.active_control_tab) .. "_selector"]
+    local tab = addon.DEVICES[addon.active_control_tab]
+    local selector = tab and addon[tab.selector]
     if not controls or not selector or not selector:IsVisible() then
         return
     end

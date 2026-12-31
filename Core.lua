@@ -553,21 +553,15 @@ function addon:show_frames(devices)
     addon:ApplyClickThrough()
 end
 
--- The frame that stands for a device being on screen (frame_shown), by device.
-local DEVICE_FRAME_FIELDS = {
-    keyboard = "keyboard_frame",
-    mouse = "mouse_image",
-    controller = "controller_frame",
-}
-
 -- Options -> Show Keyboard / Mouse / Controller. The setting says which devices KeyUI
 -- opens with; an open KeyUI follows it at once. Bound straight to the saved variable, the
 -- checkboxes used to do nothing until KeyUI was closed and opened again.
 function addon:SetDeviceShown(device, shown)
-    if not DEVICE_FRAME_FIELDS[device] then
+    local info = addon.DEVICES[device]
+    if not info then
         return
     end
-    keyui_settings["show_" .. device] = shown == true
+    keyui_settings[info.show] = shown == true
     addon:ApplyDeviceShown(device)
 end
 
@@ -584,17 +578,17 @@ function addon:ApplyDeviceShown(device)
         return
     end
 
-    local frame_field = DEVICE_FRAME_FIELDS[device]
-    local want = keyui_settings["show_" .. device] == true
-    if want == frame_shown(addon[frame_field]) then
+    local info = addon.DEVICES[device]
+    local want = keyui_settings[info.show] == true
+    if want == frame_shown(addon[info.frame]) then
         return
     end
 
     if want then
         addon:show_frames({ [device] = true })
         -- As addon:load does: the layout by name while no layout menu has been built.
-        if not addon[device .. "_selector"] then
-            addon["generate_" .. device .. "_layout"](addon, (next(keyui_settings["layout_current_" .. device])))
+        if not addon[info.selector] then
+            addon["generate_" .. device .. "_layout"](addon, (next(keyui_settings[info.layout_current])))
         end
         addon:refresh_layouts()
         addon:ReleaseKeyCapture()
@@ -604,7 +598,7 @@ function addon:ApplyDeviceShown(device)
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
-        addon:SafeHideFrame(addon[frame_field])
+        addon:SafeHideFrame(addon[info.frame])
     end
 end
 
