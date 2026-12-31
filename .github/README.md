@@ -23,7 +23,7 @@ KeyUI is a powerful tool that allows you to visualize and customize your keyboar
 ### **2. Pre-Made Layouts**  
 - Access pre-designed layouts for popular keyboards, mice, and controllers.  
   - **Keyboards:** ISO, ANSI, DVORAK, Razer, Logitech, Azeron, ZSA, MoErgo.  
-  - **Mice:** Side-button layouts from 3 to 14 buttons.  
+  - **Mice:** Side-button layouts from 2 to 14 buttons.  
   - **Controllers:** Xbox, PS4, PS5, Steam Deck.
 
 ### **3. Easy Customization**  
