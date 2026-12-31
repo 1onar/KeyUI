@@ -3,7 +3,10 @@ name: API Watch
 # Weekly reminder for new client builds. tools/update-api.sh check compares the
 # version.txt of each tracked Gethe/wow-ui-source branch with the Interface line
 # in KeyUI.toc; every interface version the TOC does not list yet gets one issue.
-# Exit code 1 from the script means "versions missing", anything higher is a
+# It also compares the build with the one COMPATIBILITY.md was last audited
+# against: a build can change the API under the same interface version, so each
+# client with a newer build gets one issue as well (kept open until the audit).
+# Exit code 1 from the script means "something to do", anything higher is a
 # real failure (network, missing TOC) and fails the run instead.
 on:
   schedule:
@@ -40,7 +43,8 @@ jobs:
             exit 0
           fi
 
-          grep '^MISSING ' check.log | while read -r _ flavor interface version branch; do
+          # grep finds nothing when only the other kind of line is there; that is no failure.
+          { grep '^MISSING ' check.log || true; } | while read -r _ flavor interface version branch; do
             title="KeyUI.toc is missing interface $interface ($flavor $version)"
             open=$(gh issue list --state open --search "\"interface $interface\" in:title" --json number --jq 'length')
             if [ "$open" -gt 0 ]; then
@@ -52,6 +56,24 @@ jobs:
 
           - [ ] \`tools/update-api.sh update $flavor\` and review the API documentation changes it prints
           - [ ] Add \`$interface\` to \`## Interface\` in \`KeyUI.toc\`
+          - [ ] Update the snapshot table and audit notes in \`COMPATIBILITY.md\`
+          EOF
+            )
+            gh issue create --title "$title" --body "$body"
+          done
+
+          { grep '^STALE ' check.log || true; } | while read -r _ flavor audited version branch; do
+            title="Client build changed: $flavor"
+            open=$(gh issue list --state open --search "\"Client build changed: $flavor\" in:title" --json number --jq 'length')
+            if [ "$open" -gt 0 ]; then
+              echo "Issue for the $flavor build is already open"
+              continue
+            fi
+            body=$(cat <<EOF
+          The \`$branch\` branch of [Gethe/wow-ui-source](https://github.com/Gethe/wow-ui-source/tree/$branch) is at **$version**. \`COMPATIBILITY.md\` was last audited against **$audited**. The interface version may be the same; the API can still have changed.
+
+          - [ ] \`tools/update-api.sh update $flavor\` and review the API documentation changes it prints
+          - [ ] \`tools/harness/check.sh\`
           - [ ] Update the snapshot table and audit notes in \`COMPATIBILITY.md\`
           EOF
             )

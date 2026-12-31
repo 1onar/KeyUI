@@ -2198,7 +2198,7 @@ step("60p layout string with a gap refused", function()
     if ok or keyui_settings.layout_edited_keyboard.Gap then
         problem("60p layout with a gap: imported")
     end
-    local rows = gap_layout()
+    rows = gap_layout()
     rows[2.5] = { "R", 198, -6, 60, 60, 50, 50 }
     if addon:ValidateLayoutData("keyboard", rows) then
         problem("60p layout with a gap: a row numbered 2.5 passed the validation")
@@ -2293,7 +2293,7 @@ step("60t a device unticked and ticked in Options", function()
             tostring(addon.mouse_image:IsShown()), shown_mouse_keys(), keys_before))
     end
 
-    local mode = keyui_settings.combat_mode
+    local combat_mode_before = keyui_settings.combat_mode
     keyui_settings.combat_mode = "stay"
     H.enter_combat()
     Settings.SetValue("KEYUI_SHOW_MOUSE", false)
@@ -2305,7 +2305,7 @@ step("60t a device unticked and ticked in Options", function()
         problem("60t Options: unticked in combat, still shown after it")
     end
     Settings.SetValue("KEYUI_SHOW_MOUSE", true)
-    keyui_settings.combat_mode = mode
+    keyui_settings.combat_mode = combat_mode_before
 end)
 check_no_capture("60t a device unticked and ticked in Options")
 
@@ -2641,12 +2641,6 @@ else
     end
 end
 
-local unknown = {}
-for name in pairs(H.unknown_methods) do unknown[#unknown + 1] = name end
-table.sort(unknown)
-if #unknown > 0 then
-    io.stderr:write("harness: widget methods without a stub (returned nil): " .. table.concat(unknown, " ") .. "\n")
-end
 if cover_flush then cover_flush() end
 io.stderr:write(("harness: %s, %d problem(s)\n"):format(H.flavor, problems))
 os.exit(problems > 0 and 1 or 0)

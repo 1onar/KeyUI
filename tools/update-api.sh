@@ -2,8 +2,9 @@
 # Maintains the Blizzard UI source snapshots in API/<flavor>/ and checks that
 # KeyUI.toc lists the interface version of every client KeyUI supports.
 #
-#   tools/update-api.sh check               compare upstream builds with KeyUI.toc
-#                                           (and with API/, when it exists)
+#   tools/update-api.sh check               compare upstream builds with KeyUI.toc, with
+#                                           the builds COMPATIBILITY.md was audited
+#                                           against (and with API/, when it exists)
 #   tools/update-api.sh update [flavor...]  refresh API/<flavor>/ (default: all)
 #   tools/update-api.sh resources [flavor...]
 #                                           refresh only API/<flavor>/_resources/, e.g.
@@ -16,9 +17,13 @@
 # The resources repository trails the clients by weeks at times, so its build
 # is recorded on its own in API/<flavor>/_resources/version.txt.
 #
-# check exits 1 when an upstream interface version is missing from KeyUI.toc and
+# check exits 1 when an upstream interface version is missing from KeyUI.toc, or when a
+# client has a newer build than the one in the snapshot table of COMPATIBILITY.md, and
 # prints one machine-readable line per gap (read by .github/workflows/api-watch.yml):
 #   MISSING <flavor> <interface> <version> <wow-ui-source branch>
+#   STALE <flavor> <audited version> <version> <wow-ui-source branch>
+# A build can change the API without changing the interface version (the Forever update
+# 70450 -> 70707 did), so the interface number alone does not say that nothing happened.
 
 set -euo pipefail
 
@@ -44,6 +49,7 @@ RESOURCES_API="https://api.github.com/repos/Ketho/BlizzardInterfaceResources/com
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TOC="$ROOT/KeyUI.toc"
 API_DIR="$ROOT/API"
+AUDIT="$ROOT/COMPATIBILITY.md"
 
 die() {
     echo "update-api: $*" >&2
@@ -71,6 +77,14 @@ local_version() {
     fi
 }
 
+# The build a flavor was last audited against: the row "| `API/<flavor>` | <client> |
+# <version> | ..." of the snapshot table in COMPATIBILITY.md. API/ itself is not in the
+# repository, so this table is what a CI run can compare with.
+audited_version() {
+    [[ -f $AUDIT ]] || return 0
+    sed -n "s/^| \`API\/$1\` | [^|]* | \([0-9][0-9.]*\) |.*/\1/p" "$AUDIT" | head -n1
+}
+
 toc_lists() {
     sed -n 's/^## Interface:[[:space:]]*//p' "$TOC" | tr ',' '\n' | tr -d ' \r' | grep -qx "$1"
 }
@@ -95,12 +109,12 @@ select_flavors() {
 }
 
 cmd_check() {
-    local entry flavor branch upstream interface current snapshot toc status=0
-    local missing=()
+    local entry flavor branch upstream interface current snapshot toc audited status=0
+    local missing=() stale=()
 
     [[ -f $TOC ]] || die "$TOC not found"
 
-    printf '%-12s %-14s %-10s %-4s %s\n' FLAVOR UPSTREAM INTERFACE TOC SNAPSHOT
+    printf '%-12s %-14s %-10s %-4s %-14s %s\n' FLAVOR UPSTREAM INTERFACE TOC AUDITED SNAPSHOT
     for entry in "${FLAVORS[@]}"; do
         IFS=: read -r flavor branch _ <<< "$entry"
         upstream=$(upstream_version "$branch")
@@ -115,6 +129,12 @@ cmd_check() {
             missing+=("MISSING $flavor $interface $upstream $branch")
         fi
 
+        audited=$(audited_version "$flavor")
+        if [[ -n $audited && $audited != "$upstream" ]]; then
+            status=1
+            stale+=("STALE $flavor $audited $upstream $branch")
+        fi
+
         if [[ -z $current ]]; then
             snapshot=-
         elif [[ $current == "$upstream" ]]; then
@@ -123,12 +143,13 @@ cmd_check() {
             snapshot="outdated ($current)"
         fi
 
-        printf '%-12s %-14s %-10s %-4s %s\n' "$flavor" "$upstream" "$interface" "$toc" "$snapshot"
+        printf '%-12s %-14s %-10s %-4s %-14s %s\n' "$flavor" "$upstream" "$interface" "$toc" "${audited:--}" "$snapshot"
     done
 
-    if (( ${#missing[@]} )); then
+    if (( ${#missing[@]} + ${#stale[@]} )); then
         echo
-        printf '%s\n' "${missing[@]}"
+        (( ${#missing[@]} )) && printf '%s\n' "${missing[@]}"
+        (( ${#stale[@]} )) && printf '%s\n' "${stale[@]}"
     fi
     return "$status"
 }

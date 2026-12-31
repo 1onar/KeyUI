@@ -32,7 +32,6 @@ H.modern = MODERN
 
 H.errors = {}
 H.blocked = {}
-H.unknown_methods = {}
 H.printed = {}
 
 H.state = {
@@ -55,7 +54,16 @@ H.state = {
     keys_down = {},     -- key name -> true while held (IsKeyDown)
     macro_slots = {},   -- macro slot -> macro name, for GetMacroInfo(index)
     cursor = nil,       -- what the cursor holds: { kind = "spell", id = ..., texture = ... }
+    secrets = nil,      -- whether cooldown values are secret: nil follows combat, true/false fixes it
+    assisted = nil,     -- Assisted Combat: { available = true, spell = <id>, rotation = { <id>, ... } }
 }
+-- What an action slot may carry besides kind, id and texture (all optional):
+--   cooldown = { start, duration [, mod_rate] }      charges = { current, max, start, duration }
+--   loc = { start, duration, replaces = true }       count = "3" (the display count)
+--   usable = false, no_mana = true                   in_range = true | false (nil: no target)
+--   attack, current, autorepeat = true               autocast = { allowed, enabled }
+--   consumable = true, use_count = 5                 assisted = true (the Assisted Combat action)
+-- A spell (H.state.spells[name]) and a pet action take cooldown = { start, duration } as well.
 
 local function record_error(err)
     H.errors[#H.errors + 1] = tostring(err)
@@ -487,7 +495,7 @@ function Widget:GetAtlas() return self._atlas end
 function Widget:SetColorTexture(r, g, b, a) self._texture = ("color:%s,%s,%s"):format(r, g, b) end
 function Widget:SetVertexColor(r, g, b, a) self._vertex = { r, g, b, a } end
 function Widget:GetVertexColor() local v = self._vertex or { 1, 1, 1, 1 } return v[1], v[2], v[3], v[4] end
-function Widget:SetTexCoord() end
+function Widget:SetTexCoord(...) self._texcoord = { ... } end
 function Widget:SetBlendMode() end
 function Widget:SetDesaturated(v) self._desaturated = v end
 
@@ -584,8 +592,14 @@ function Widget:SetBackdrop(b) self._backdrop = b end
 function Widget:SetBackdropColor() end
 function Widget:SetBackdropBorderColor() end
 
--- Cooldowns
-function Widget:SetCooldown(start, duration) self._cooldown = { start, duration } end
+-- Cooldowns. SetCooldown is SecretArguments = "AllowedWhenUntainted": from addon code a
+-- secret timing raises. A duration object is the way through.
+function Widget:SetCooldown(start, duration, mod_rate)
+    if H.is_secret(start) or H.is_secret(duration) or H.is_secret(mod_rate) then
+        error("Cooldown:SetCooldown(): secret values are only allowed from untainted code", 2)
+    end
+    self._cooldown = { start, duration, mod_rate }
+end
 function Widget:Clear() self._cooldown = nil end
 function Widget:SetDrawSwipe() end
 function Widget:SetDrawEdge() end
@@ -593,7 +607,12 @@ function Widget:SetDrawBling() end
 function Widget:SetSwipeColor() end
 function Widget:SetHideCountdownNumbers() end
 if MODERN then
-    function Widget:SetCooldownFromDurationObject(d) self._cooldown = d end
+    function Widget:SetCooldownFromDurationObject(d)
+        if not H.is_duration_object(d) then
+            error("Cooldown:SetCooldownFromDurationObject(): not a duration object", 2)
+        end
+        self._cooldown = d
+    end
 end
 
 -- Dropdowns (WowStyle1DropdownTemplate), auto-cast overlay
@@ -1037,6 +1056,64 @@ end
 MenuTemplates = { AttachAutoHideGearButton = utility_button, AttachAutoHideCancelButton = utility_button }
 
 ---------------------------------------------------------------------------
+-- Secret values (Retail and Forever)
+---------------------------------------------------------------------------
+
+-- A value addon code may hand on but not look into. On the client every operation on one
+-- raises from tainted code; here a userdata does that for arithmetic, comparison with
+-- another secret, concatenation, length, indexing and calls, and Lua itself for a
+-- comparison with a number or a string. Two things the stand-in cannot refuse: a test for
+-- truth (`if secret then`) and `==` against a plain value, which is just false.
+local secret_values = setmetatable({}, { __mode = "k" })
+local secret_mt
+local function new_secret(value)
+    local secret = newproxy(true)
+    local mt = getmetatable(secret)
+    for name, handler in pairs(secret_mt) do mt[name] = handler end
+    secret_values[secret] = { value }
+    return secret
+end
+local function secret_operation()
+    error("attempt to perform an operation on a secret value", 2)
+end
+secret_mt = {
+    __add = secret_operation, __sub = secret_operation, __mul = secret_operation, __div = secret_operation,
+    __mod = secret_operation, __pow = secret_operation, __unm = secret_operation, __concat = secret_operation,
+    __len = secret_operation, __lt = secret_operation, __le = secret_operation, __call = secret_operation,
+    __index = secret_operation, __newindex = secret_operation,
+    __tostring = function() return "<secret>" end,
+}
+H.secret = new_secret
+function H.is_secret(value) return secret_values[value] ~= nil end
+-- What a secret hides, for a step that checks what reached a widget.
+function H.reveal(value)
+    local hidden = secret_values[value]
+    if hidden then return hidden[1] end
+    return value
+end
+-- Cooldown values are secret while cooldowns are restricted: in combat, unless a scenario
+-- fixes H.state.secrets. Only the Mainline clients have secrets at all.
+local function secrets_on()
+    if not MODERN then return false end
+    if H.state.secrets ~= nil then return H.state.secrets end
+    return H.state.combat == true
+end
+H.secrets_on = secrets_on
+local function maybe_secret(value)
+    if value ~= nil and secrets_on() then return new_secret(value) end
+    return value
+end
+-- Duration objects: opaque handles a Cooldown widget accepts whether or not the timings
+-- behind them are secret. H.duration_objects[object] = { kind, start, duration }.
+H.duration_objects = setmetatable({}, { __mode = "k" })
+local function duration_object(kind, start, duration)
+    local object = {}
+    H.duration_objects[object] = { kind = kind, start = start or 0, duration = duration or 0 }
+    return object
+end
+function H.is_duration_object(value) return H.duration_objects[value] ~= nil end
+
+---------------------------------------------------------------------------
 -- Game API backed by H.state
 ---------------------------------------------------------------------------
 
@@ -1151,7 +1228,12 @@ function GetPetActionInfo(index)
     if not action then return nil end
     return action.name, action.texture, action.is_token, false, false, false, action.spell_id
 end
-function GetPetActionCooldown() return 0, 0, 0 end
+function GetPetActionCooldown(index)
+    local action = H.state.pet_actions and H.state.pet_actions[index]
+    local cooldown = action and action.cooldown
+    if cooldown then return cooldown[1], cooldown[2], 1 end
+    return 0, 0, 0
+end
 function GetShapeshiftFormInfo(index)
     local form = H.state.forms and H.state.forms[index]
     if not form then return nil end
@@ -1169,6 +1251,28 @@ end
 C_SpellActivationOverlay = {
     IsSpellOverlayed = function(id) return H.state.procs[id] == true end,
 }
+-- SpellCooldownInfo, SpellChargeInfo and SpellLossOfControlInfo as SpellSharedDocumentation
+-- has them: the NeverSecret fields stay plain, the timings beside them may be secret.
+local function cooldown_info(cooldown)
+    local start, duration = cooldown and cooldown[1] or 0, cooldown and cooldown[2] or 0
+    return {
+        startTime = maybe_secret(start), duration = maybe_secret(duration),
+        modRate = maybe_secret(cooldown and cooldown[3] or 1),
+        isEnabled = true, isActive = start > 0 and duration > 0, isOnGCD = false,
+    }
+end
+local function slot_field(slot, field)
+    local action = H.state.actions[slot]
+    return action and action[field]
+end
+local function assisted_slots()
+    local slots = {}
+    for slot, action in pairs(H.state.actions) do
+        if action.assisted then slots[#slots + 1] = slot end
+    end
+    table.sort(slots)
+    return slots
+end
 C_ActionBar = {
     HasAction = function(slot) return H.state.actions[slot] ~= nil end,
     GetActionTexture = function(slot)
@@ -1178,34 +1282,66 @@ C_ActionBar = {
     GetActionText = function() return nil end,
     GetActionBarPage = function() return H.state.page end,
     GetBonusBarOffset = function() return H.state.bonusbar end,
-    GetActionUseCount = function() return 0 end,
-    IsConsumableAction = function() return false end,
+    GetActionUseCount = function(slot) return slot_field(slot, "use_count") or 0 end,
+    IsConsumableAction = function(slot) return slot_field(slot, "consumable") == true end,
     IsStackableAction = function() return false end,
-    IsAttackAction = function() return false end,
-    IsCurrentAction = function() return false end,
-    IsAutoRepeatAction = function() return false end,
-    GetActionCooldown = function() return { startTime = 0, duration = 0, isEnabled = true, modRate = 1, isActive = false } end,
-    GetActionCharges = function() return { currentCharges = 0, maxCharges = 0, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1, isActive = false } end,
-    GetActionDisplayCount = function() return "" end,
-    IsUsableAction = function(slot) return H.state.actions[slot] ~= nil, false end,
-    IsActionInRange = function() return nil end,
+    IsAttackAction = function(slot) return slot_field(slot, "attack") == true end,
+    IsCurrentAction = function(slot) return slot_field(slot, "current") == true end,
+    IsAutoRepeatAction = function(slot) return slot_field(slot, "autorepeat") == true end,
+    GetActionCooldown = function(slot) return cooldown_info(slot_field(slot, "cooldown")) end,
+    GetActionCharges = function(slot)
+        local charges = slot_field(slot, "charges") or {}
+        local current, max = charges[1] or 0, charges[2] or 0
+        return {
+            currentCharges = maybe_secret(current), maxCharges = max,
+            cooldownStartTime = maybe_secret(charges[3] or 0), cooldownDuration = maybe_secret(charges[4] or 0),
+            chargeModRate = maybe_secret(1), isActive = max > 1 and current < max,
+        }
+    end,
+    -- Never nil; SecretWhenCooldownsRestricted.
+    GetActionDisplayCount = function(slot) return maybe_secret(slot_field(slot, "count") or "") end,
+    IsUsableAction = function(slot)
+        local action = H.state.actions[slot]
+        if not action then return false, false end
+        return action.usable ~= false and not action.no_mana, action.no_mana == true
+    end,
+    IsActionInRange = function(slot) return slot_field(slot, "in_range") end,
     GetSpell = function(slot)
         local a = H.state.actions[slot]
         if a and (a.kind or "spell") == "spell" then return a.id end
     end,
-    IsAssistedCombatAction = function() return false end,
-    HasAssistedCombatActionButtons = function() return false end,
-    FindAssistedCombatActionButtons = function() return {} end,
+    IsAssistedCombatAction = function(slot) return slot_field(slot, "assisted") == true end,
+    HasAssistedCombatActionButtons = function() return #assisted_slots() > 0 end,
+    FindAssistedCombatActionButtons = assisted_slots,
     IsEquippedAction = function(slot) return H.state.equipped[slot] == true end,
-    GetActionAutocast = function() return false, false end,
-    GetActionLossOfControlCooldownInfo = function() return { isActive = false, shouldReplaceNormalCooldown = false } end,
+    GetActionAutocast = function(slot)
+        local autocast = slot_field(slot, "autocast")
+        if autocast then return autocast[1] == true, autocast[2] == true end
+        return false, false
+    end,
+    GetActionLossOfControlCooldownInfo = function(slot)
+        local loc = slot_field(slot, "loc")
+        local info = cooldown_info(loc)
+        info.isEnabled, info.isOnGCD = nil, nil
+        info.shouldReplaceNormalCooldown = loc ~= nil and loc.replaces == true
+        return info
+    end,
     ToggleAutoCastPetAction = function() end,
 }
 if MODERN then
     C_ActionBar.PutActionInSlot = function(slot) PlaceAction(slot) end
-    C_ActionBar.GetActionCooldownDuration = function() return nil end
-    C_ActionBar.GetActionChargeDuration = function() return nil end
-    C_ActionBar.GetActionLossOfControlCooldownDuration = function() return nil end
+    C_ActionBar.GetActionCooldownDuration = function(slot)
+        local cooldown = slot_field(slot, "cooldown") or {}
+        return duration_object("cooldown", cooldown[1], cooldown[2])
+    end
+    C_ActionBar.GetActionChargeDuration = function(slot)
+        local charges = slot_field(slot, "charges") or {}
+        return duration_object("charge", charges[3], charges[4])
+    end
+    C_ActionBar.GetActionLossOfControlCooldownDuration = function(slot)
+        local loc = slot_field(slot, "loc") or {}
+        return duration_object("loc", loc[1], loc[2])
+    end
     C_Secrets = { HasSecretRestrictions = function() return true end }
     Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 120, MAX_CHARACTER_MACROS = 18 } }
 else
@@ -1231,7 +1367,10 @@ C_Spell = {
         local _, s = spell_by(identifier)
         return s and s.texture
     end,
-    GetSpellCooldown = function() return { startTime = 0, duration = 0, isEnabled = true, modRate = 1, isActive = false } end,
+    GetSpellCooldown = function(identifier)
+        local _, s = spell_by(identifier)
+        return cooldown_info(s and s.cooldown)
+    end,
     GetSpellSubtext = function(identifier)
         local _, s = spell_by(identifier)
         return s and s.rank or ""
@@ -1252,7 +1391,11 @@ C_Spell = {
     end,
 }
 if MODERN then
-    C_Spell.GetSpellCooldownDuration = function() return nil end
+    C_Spell.GetSpellCooldownDuration = function(identifier)
+        local _, s = spell_by(identifier)
+        local cooldown = s and s.cooldown or {}
+        return duration_object("spell", cooldown[1], cooldown[2])
+    end
 end
 
 local function spell_list()
@@ -1303,7 +1446,12 @@ else
     end
     function IsPassiveSpell() return false end
     function GetSpellTexture(id) local _, s = spell_by(id) return s and s.texture end
-    function GetSpellCooldown() return 0, 0, 1 end
+    function GetSpellCooldown(id)
+        local _, s = spell_by(id)
+        local cooldown = s and s.cooldown
+        if cooldown then return cooldown[1], cooldown[2], 1 end
+        return 0, 0, 1
+    end
     function PickupSpell(identifier) C_Spell.PickupSpell(identifier) end
 end
 
@@ -1336,10 +1484,11 @@ if H.deprecation_fallbacks then
     end
 end
 
+-- H.state.assisted = { available = true, spell = <id>, rotation = { <id>, ... } }
 C_AssistedCombat = {
-    IsAvailable = function() return false end,
-    GetRotationSpells = function() return {} end,
-    GetActionSpell = function() return nil end,
+    IsAvailable = function() return H.state.assisted ~= nil and H.state.assisted.available == true end,
+    GetRotationSpells = function() return H.state.assisted and H.state.assisted.rotation or {} end,
+    GetActionSpell = function() return H.state.assisted and H.state.assisted.spell end,
 }
 C_AddOns = {
     IsAddOnLoaded = function(name)

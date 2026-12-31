@@ -21,9 +21,10 @@
 #
 # check runs, per flavor, the session (run.lua) and then every scenario in
 # tools/harness/scenarios/, each on a fresh copy of the addon (scenario.lua). Before that it
-# looks for undefined globals (tools/globals-check.lua). It exits 1 when any of them reports
-# a Lua error, an ADDON_ACTION_BLOCKED, an oracle mismatch or a failed check. It needs
-# lua5.1 (or luajit) and luac5.1.
+# compares KeyUI.toc with the Lua files of the addon and looks for undefined globals
+# (tools/globals-check.lua). It exits 1 when any of them reports a Lua error, an
+# ADDON_ACTION_BLOCKED, an oracle mismatch or a failed check. It needs lua5.1 (or luajit),
+# luac5.1 and git.
 #
 # The stand-in client leaves out Blizzard's deprecation forwarders (HasAction,
 # GetActionTexture, IsSpellKnown on Classic, ...), as the client does with the
@@ -51,9 +52,39 @@ run_scenarios() {
     [[ $failed -eq 0 ]]
 }
 
+# KeyUI.toc against the Lua files of the addon. A file the TOC does not name never loads,
+# and nothing else says so; a name without a file is an error at login. The libraries come
+# through embeds.xml and the packager, the tools are not part of the addon.
+check_toc() {
+    local listed present status=0
+    listed=$(sed -e 's/\r$//' -e 's/[[:space:]]*$//' "$ROOT/KeyUI.toc" | grep -v '^#' | grep '\.lua$' | tr '\\' '/' | sort)
+    present=$(git -C "$ROOT" ls-files --cached --others --exclude-standard '*.lua' \
+        | grep -v -e '^tools/' -e '^Libs/' | while IFS= read -r file; do
+            [[ -e "$ROOT/$file" ]] && echo "$file"
+        done | sort)
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        echo "PROBLEM toc: $file is not listed in KeyUI.toc"
+        status=1
+    done < <(comm -13 <(echo "$listed" | uniq) <(echo "$present"))
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        echo "PROBLEM toc: KeyUI.toc lists $file, which does not exist"
+        status=1
+    done < <(comm -23 <(echo "$listed" | uniq) <(echo "$present"))
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        echo "PROBLEM toc: KeyUI.toc lists $file twice"
+        status=1
+    done < <(echo "$listed" | uniq -d)
+    echo "toc: $(echo "$listed" | grep -c .) files, $([[ $status -eq 0 ]] && echo "in line with the repository" || echo "out of line with the repository")" >&2
+    return $status
+}
+
 case "${1:-check}" in
     check)
         status=0
+        check_toc || status=1
         "$LUA" "$ROOT/tools/globals-check.lua" "$ROOT" || status=1
         for flavor in "${FLAVORS[@]}"; do
             KEYUI_FLAVOR=$flavor "$LUA" "$HARNESS/run.lua" "$ROOT" check || status=1

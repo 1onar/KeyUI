@@ -168,3 +168,53 @@ T.case("Clique", function()
     T.check(g.readable_binding:GetText() == "Fireball" and g.spellid == 133, "G after a change in Clique: %s",
         tostring(g.readable_binding:GetText()))
 end)
+
+-- An action dragged onto a key that is bound to another addon's button: that button and
+-- its bar are told to redraw, as they do not hear about the change otherwise.
+T.case("a drag onto a bar addon's key", function()
+    local redrawn = {}
+    local function recorder(name)
+        return function(self) redrawn[#redrawn + 1] = name end
+    end
+    dominos.UpdateIcon, dominos.UpdateShown = recorder("button icon"), recorder("button shown")
+    -- A hotkey proxy and its button, as Dominos names them; the proxy has no slot of its own.
+    local proxy = CreateFrame("Button", "DominosActionButton2Hotkey", dominos)
+    proxy.UpdateIcon = recorder("proxy icon")
+    local broken = CreateFrame("Button", "DominosActionButton9", UIParent)
+    broken.action = 2
+    broken.UpdateIcon = function() error("a bar addon's redraw fails") end
+    local for_slot = {}
+    _G.Dominos = { ActionButtons = { ForActionSlot = function(_, slot, method) for_slot[#for_slot + 1] = slot .. " " .. method end } }
+
+    local v = T.key("keyboard", "V")     -- CLICK DominosActionButton2Hotkey:HOTKEY, slot 2
+    S.cursor = { kind = "spell", id = 133, texture = 135812 }
+    H.run_script(v, "OnReceiveDrag")
+    H.flush()
+    T.check(S.actions[2] and S.actions[2].id == 133, "the drop does not reach slot 2")
+    T.check(v.icon:GetTexture() == 135812, "the key shows %s after the drop", tostring(v.icon:GetTexture()))
+    table.sort(redrawn)
+    T.check(table.concat(redrawn, ", ") == "button icon, button shown, proxy icon",
+        "redrawn: %s", table.concat(redrawn, ", "))
+    T.check(table.concat(for_slot, ", ") == "2 UpdateShown, 2 UpdateIcon", "Dominos was told: %s", table.concat(for_slot, ", "))
+
+    -- A button whose redraw raises does not stop the drop.
+    S.bindings.V = "CLICK DominosActionButton9:HOTKEY"
+    addon:refresh_keys()
+    H.flush()
+    H.run_script(v, "OnReceiveDrag")
+    H.flush()
+    T.check(S.actions[2] and S.actions[2].id == 116 and S.cursor and S.cursor.id == 133,
+        "the second drop does not swap the actions")
+    ClearCursor()
+
+    -- Dominos without the function, and gone altogether.
+    _G.Dominos = { ActionButtons = {} }
+    addon:refresh_dominos_slot(2)
+    _G.Dominos = nil
+    addon:refresh_dominos_slot(2)
+    addon:refresh_dominos_slot("no slot")
+    addon:refresh_binding_frames_for_slot("CLICK DominosActionButton2:HOTKEY", "no slot")
+    addon:refresh_binding_frames_for_slot("ACTIONBUTTON1", 2)
+    addon:sync_dragged_action_slots(nil, { [2] = true })
+    H.flush()
+end)

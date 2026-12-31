@@ -59,11 +59,15 @@ tools/update-api.sh resources        # refresh only _resources/ (e.g. after addi
 `update` prints which files in `Blizzard_APIDocumentationGenerated` changed (`~`), appeared (`+`)
 or disappeared (`-`) before it replaces a snapshot. Review that list for anything KeyUI calls,
 then update the table above. `check` exits 1 when an upstream interface version is missing from
-`## Interface` in `KeyUI.toc`.
+`## Interface` in `KeyUI.toc`, or when a client's build is newer than the one in the table
+above. It reads the `Build` column of that table (the row starting with `` `API/<flavor>` ``),
+so keep the rows in that shape.
 
 The **API Watch** workflow (`.github/workflows/api-watch.yml`) runs `check` every Monday and
-opens one issue per missing interface version. To track another client (a PTR,
-`classic_titan`, a Forever PTR after launch), add a line to `FLAVORS` in `tools/update-api.sh`.
+opens one issue per missing interface version, and one per client whose build moved on since
+the audit (a build can change the API under the same interface version). To track another
+client (a PTR, `classic_titan`, a Forever PTR after launch), add a line to `FLAVORS` in
+`tools/update-api.sh`.
 
 #### PTR preview (checked 2026-12-26)
 
@@ -446,9 +450,20 @@ modifiers, paging, bonus bar, slot and binding changes, late icons, Bartender pa
 combat (staying open, closing, hiding and coming back), reopening, `/keyui report`. After each step every visible
 bound key is compared with what the game state says it should show and what a click should
 use. Lua errors and calls the client would block in combat count as failures. It runs on all
-five client flavors in `pr-check.yml`.
+five client flavors in `pr-check.yml` and, as the last gate before an upload, in `release.yml`.
 
-- `tools/harness/check.sh` -- check the working tree (exit 1 on any problem)
+After the session come the scenarios in `tools/harness/scenarios/`, each on a fresh copy of the
+addon with a login of its own (`scenario.lua`): first start, slash commands, imports, the kinds
+of binding, input and edit mode, menus, layouts, saved positions, the Controls window, Options,
+the minimap button and the overlays (cooldowns, charges, counts, range, Assisted Combat). A new
+check goes into a scenario; the session stays as it is, because `diff` replays it.
+
+- `tools/harness/check.sh` -- check the working tree (exit 1 on any problem). Before the
+  session it compares `KeyUI.toc` with the Lua files (a file the TOC does not name never
+  loads) and looks for undefined globals (`tools/globals-check.lua`, the luacheck rule
+  without luacheck)
+- `tools/harness/check.sh cover [file]` -- how many lines of each addon file the session and
+  the scenarios run; with a file, the lines of it that never ran
 - `tools/harness/check.sh diff [ref]` -- what each step shows in `ref` (default: latest
   release tag) versus the working tree, for reviewing behaviour changes before a release.
   Both sides run the harness of `ref`, so the session is the same and only the addon code
@@ -493,8 +508,12 @@ picks menu entries after Shift was let go, follows a proc and an equipped item t
 modifier change, reopening and Action Bar Mode, imports and copies controller layouts, and
 imports a profile with other positions, minimap button, ESC setting and key style. The stand-in runs timers at once, so the length of the
 delay is not covered. It
-does not model rendering, real API return values beyond what the
-session sets up, or secret values. `H.frame` ticks every visible frame with an `OnUpdate`
+does not model rendering or real API return values beyond what the
+session sets up. Secret values are modelled for the five APIs named above: on Retail and
+Forever the timings and the display count are secret while `H.state.combat` is set, every
+operation on one raises, `SetCooldown` refuses them and `SetText` and duration objects take
+them. Two things plain Lua cannot refuse stay unchecked: a test for truth (`if secret then`)
+and `==` against a plain value. `H.frame` ticks every visible frame with an `OnUpdate`
 script or `OnUpdate` hooks, as the client does. A green run says the logic holds for these
 steps, not that the client agrees -- testers' `/keyui report` stays the final word.
 

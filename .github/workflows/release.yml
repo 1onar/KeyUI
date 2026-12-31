@@ -72,6 +72,27 @@ jobs:
             "$LUAC_BIN" -p "$file"
           done < <(git ls-files '*.lua' ':!:API/**' ':!:Addons/**')
 
+      # Nobody can test in-game before a release. The headless session and the scenarios
+      # run KeyUI on all five clients; a Lua error, a blocked action or a failed check
+      # stops the release here, before the packager uploads anything.
+      - name: Headless session and scenarios (tools/harness)
+        run: |
+          set -euo pipefail
+          # lua5.1 runs the harness; luac5.1 (same package) lists the globals a file uses.
+          if ! command -v lua5.1 >/dev/null 2>&1 || ! command -v luac5.1 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y lua5.1
+          fi
+          tools/harness/check.sh
+
+      - name: luacheck
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y lua5.1 liblua5.1-0-dev luarocks
+          luarocks install --local luacheck 1.2.0
+          "$HOME/.luarocks/bin/luacheck" .
+
       - name: Report release channel
         run: |
           set -euo pipefail
