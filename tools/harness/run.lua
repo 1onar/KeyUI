@@ -16,6 +16,9 @@ local mode = arg[2] or "check"
 local harness_dir = arg[0]:match("^(.*)/[^/]+$") or "."
 
 local H = dofile(harness_dir .. "/wow.lua")
+-- check.sh cover: records the addon lines that run.
+local cover_flush = os.getenv("KEYUI_COVER")
+    and dofile(harness_dir .. "/cover.lua")(addon_dir, os.getenv("KEYUI_COVER"))
 local out = {}
 local function emit(line) out[#out + 1] = line end
 
@@ -251,6 +254,12 @@ local function inspect(step, opts)
     end
     wipe(H.errors)
     wipe(H.blocked)
+end
+
+-- A click on a check button that leaves it checked or unchecked as asked, whatever it was.
+local function click_to(checkbox, checked)
+    checkbox:SetChecked(not checked)
+    checkbox:Click()
 end
 
 local function step(name, fn, opts)
@@ -503,10 +512,8 @@ step("30b controls window", function()
     local controls = addon:get_controls_frame()
     controls:Show()
     addon.keyboard_frame.controls_button:Click()
-    controls.empty_keys_cb:SetChecked(true)
-    controls.empty_keys_cb:Click()
-    controls.empty_keys_cb:SetChecked(false)
-    controls.empty_keys_cb:Click()
+    click_to(controls.empty_keys_cb, true)
+    click_to(controls.empty_keys_cb, false)
     controls.close_button:Click()
 end)
 
@@ -795,8 +802,7 @@ step("33 shift checkbox", function()
     local controls = addon:get_controls_frame()
     controls:Show()
     addon.keyboard_frame.controls_button:Click()
-    controls.shift_cb:SetChecked(true)
-    controls.shift_cb:Click()
+    click_to(controls.shift_cb, true)
 end, { layer = "SHIFT-" })
 step("34 edit layout", function()
     addon.controls_frame.edit_layout_button:Click()
@@ -1466,8 +1472,7 @@ step("46 hide mode with the mouse closed and Controls open", function()
     if not addon.controls_frame:IsShown() then
         addon:ToggleControlsFrame(addon.controller_frame, "controller")
     end
-    addon.controls_frame.shift_cb:SetChecked(true)
-    addon.controls_frame.shift_cb:Click()
+    click_to(addon.controls_frame.shift_cb, true)
     local mark = #H.printed
     H.enter_combat()
     check_suspended("46 hide mode with the mouse closed")
@@ -1487,8 +1492,7 @@ if not (addon.controls_frame:IsShown() and addon.active_control_tab == "controll
         tostring(addon.controls_frame.shift_cb:GetChecked())))
 end
 step("46b everything open again, layer released", function()
-    addon.controls_frame.shift_cb:SetChecked(false)
-    addon.controls_frame.shift_cb:Click()
+    click_to(addon.controls_frame.shift_cb, false)
     addon.controls_frame:Hide()
     toggle_minimap()
     toggle_minimap()
@@ -2067,16 +2071,14 @@ step("60j action bar mode off", function()
     local controls = addon:get_controls_frame()
     keyboard_key("1").charge_cooldown:Show()
     keyboard_key("1").loc_cooldown:Show()
-    controls.actionbar_mode_cb:SetChecked(false)
-    controls.actionbar_mode_cb:Click()
+    click_to(controls.actionbar_mode_cb, false)
 end)
 check_overlays("60j action bar mode off", false, false)
 if keyboard_key("1").charge_cooldown:IsShown() or keyboard_key("1").loc_cooldown:IsShown() then
     problem("60j action bar mode off: charge or loss-of-control cooldown still shown")
 end
 step("60k action bar mode on", function()
-    addon.controls_frame.actionbar_mode_cb:SetChecked(true)
-    addon.controls_frame.actionbar_mode_cb:Click()
+    click_to(addon.controls_frame.actionbar_mode_cb, true)
 end)
 check_overlays("60k action bar mode on", true, true)
 
@@ -2086,14 +2088,12 @@ step("60l dynamic modifier", function()
     H.flush()
     local before = keyboard_key("1").short_key:GetText()
     local cb = addon.controls_frame.dynamic_modifier_cb
-    cb:SetChecked(true)
-    cb:Click()
+    click_to(cb, true)
     H.flush()
     if keyboard_key("1").short_key:GetText() == before then
         problem("60l dynamic modifier: the caption of key 1 did not change")
     end
-    cb:SetChecked(false)
-    cb:Click()
+    click_to(cb, false)
     H.set_modifier("shift", false)
 end)
 
@@ -2164,7 +2164,452 @@ do
     end
     addon.controls_frame:Hide()
 end
-step("60o hidden and saved again", function()
+---------------------------------------------------------------------------
+-- Layout rows are numbered 1..n without gaps
+---------------------------------------------------------------------------
+-- The key generators walk a layout with `#`, the validation used to walk it with ipairs:
+-- rows 1, 2 and 4 passed as a two-row layout and then raised on the missing third row at
+-- every refresh, with the layout already saved as the current one.
+
+local function gap_layout()
+    local rows = { { "Q", 6, -6, 60, 60, 50, 50 }, { "W", 70, -6, 60, 60, 50, 50 } }
+    rows[4] = { "E", 134, -6, 60, 60, 50, 50 }
+    return rows
+end
+local function shown_keyboard_keys()
+    local names = {}
+    for _, button in ipairs(addon.keys_keyboard) do
+        if button:IsShown() then names[#names + 1] = tostring(button.raw_key) end
+    end
+    return table.concat(names, " ")
+end
+
+step("60p layout string with a gap refused", function()
+    if not addon.open then SlashCmdList["KeyUI"]("") end
+    -- A string somebody edited by hand: the third row renumbered to 4.
+    local rows = gap_layout()
+    rows[3], rows[4] = rows[4], nil
+    local payload, renumbered = addon:SerializeLayoutPayload("keyboard", "Gap", rows)
+        :gsub("n3;({n1;s1:E)", "n4;%1")
+    if renumbered ~= 1 then
+        problem("60p layout with a gap: the harness could not build the string")
+    end
+    local ok = addon:ImportLayoutString("keyboard", payload)
+    if ok or keyui_settings.layout_edited_keyboard.Gap then
+        problem("60p layout with a gap: imported")
+    end
+    local rows = gap_layout()
+    rows[2.5] = { "R", 198, -6, 60, 60, 50, 50 }
+    if addon:ValidateLayoutData("keyboard", rows) then
+        problem("60p layout with a gap: a row numbered 2.5 passed the validation")
+    end
+end)
+
+-- Such a layout may sit in the saved variables already. Login closes the gaps, so nothing
+-- is lost and the keys come up.
+step("60q saved layout with a gap repaired at login", function()
+    local before_name = next(keyui_settings.layout_current_keyboard)
+    local before_layout = keyui_settings.layout_current_keyboard[before_name]
+    keyui_settings.layout_edited_keyboard.Gappy = gap_layout()
+    wipe(keyui_settings.layout_current_keyboard)
+    keyui_settings.layout_current_keyboard.Gappy = gap_layout()
+    addon:InitializeSettings()
+    addon:refresh_layouts()
+    if shown_keyboard_keys() ~= "Q W E" then
+        problem("60q gap repaired: the keyboard shows '" .. shown_keyboard_keys() .. "', expected 'Q W E'")
+    end
+    if #keyui_settings.layout_edited_keyboard.Gappy ~= 3 or keyui_settings.layout_edited_keyboard.Gappy[4] then
+        problem("60q gap repaired: the saved custom layout still has its gap")
+    end
+    if not addon:GetProfileExportString() then
+        problem("60q gap repaired: the profile cannot be exported")
+    end
+    keyui_settings.layout_edited_keyboard.Gappy = nil
+    addon:select_custom_keyboard_layout(before_name, before_layout)
+end)
+
+-- The Controls window opened from another device while a layout is being edited: the
+-- edit ends, as it does when the window is opened from the edited device.
+for _, case in ipairs({ { "keyboard", "mouse", "mouse_image" }, { "mouse", "keyboard", "keyboard_frame" } }) do
+    local edited, other, other_frame = case[1], case[2], case[3]
+    local name = ("60r %s edit, Controls opened from the %s"):format(edited, other)
+    step(name, function()
+        start_edit(edited)
+        addon:ToggleControlsFrame(addon[other_frame], other)
+        if not addon.controls_frame:IsShown() then
+            problem(name .. ": the Controls window did not open")
+        end
+        if addon.edit_layout_dialog:IsShown() then
+            problem(name .. ": the Edit Layout dialog is still up")
+        end
+        addon.controls_frame:Hide()
+    end)
+    no_edit_left(name)
+    check_no_capture(name)
+end
+
+-- A device closed with its Close tab has no tab in the Controls window, and no layout can
+-- be saved for it: the save takes the keys on screen, and there are none.
+step("60s no layout saved for a closed device", function()
+    addon.keyboard_frame.close_button:Click()
+    addon:ToggleControlsFrame(addon.mouse_image, "mouse")
+    local controls = addon.controls_frame
+    if controls.keyboard_button:IsShown() or not controls.mouse_button:IsShown() then
+        problem(("60s closed device: keyboard tab shown=%s, mouse tab shown=%s"):format(
+            tostring(controls.keyboard_button:IsShown()), tostring(controls.mouse_button:IsShown())))
+    end
+    local current = next(keyui_settings.layout_current_keyboard)
+    if addon:save_keyboard_layout("Empty Board") or keyui_settings.layout_edited_keyboard["Empty Board"]
+        or next(keyui_settings.layout_current_keyboard) ~= current then
+        problem("60s closed device: a keyboard layout without keys was saved")
+    end
+    keyui_settings.layout_edited_keyboard["Empty Board"] = nil
+    controls:Hide()
+    SlashCmdList["KeyUI"]("")
+    if not addon.keyboard_frame:IsShown() then
+        problem("60s closed device: /keyui did not bring the keyboard back")
+    end
+end)
+
+-- Options -> Show Mouse: an open KeyUI hides and shows the device at once. In a fight it
+-- waits for the end of it (the frame parents secure buttons).
+local function shown_mouse_keys()
+    local count = 0
+    for _, button in ipairs(addon.keys_mouse) do
+        if button:IsVisible() then count = count + 1 end
+    end
+    return count
+end
+step("60t a device unticked and ticked in Options", function()
+    local keys_before = shown_mouse_keys()
+    Settings.SetValue("KEYUI_SHOW_MOUSE", false)
+    if addon.mouse_image:IsShown() or keyui_settings.show_mouse ~= false or not addon.open then
+        problem(("60t Options: mouse unticked, shown=%s setting=%s open=%s"):format(
+            tostring(addon.mouse_image:IsShown()), tostring(keyui_settings.show_mouse), tostring(addon.open)))
+    end
+    Settings.SetValue("KEYUI_SHOW_MOUSE", true)
+    if not addon.mouse_image:IsShown() or shown_mouse_keys() ~= keys_before or keys_before == 0 then
+        problem(("60t Options: mouse ticked, shown=%s keys=%d, before %d"):format(
+            tostring(addon.mouse_image:IsShown()), shown_mouse_keys(), keys_before))
+    end
+
+    local mode = keyui_settings.combat_mode
+    keyui_settings.combat_mode = "stay"
+    H.enter_combat()
+    Settings.SetValue("KEYUI_SHOW_MOUSE", false)
+    if not addon.mouse_image:IsShown() then
+        problem("60t Options: the mouse was hidden in combat")
+    end
+    H.leave_combat()
+    if addon.mouse_image:IsShown() then
+        problem("60t Options: unticked in combat, still shown after it")
+    end
+    Settings.SetValue("KEYUI_SHOW_MOUSE", true)
+    keyui_settings.combat_mode = mode
+end)
+check_no_capture("60t a device unticked and ticked in Options")
+
+-- The delete question names the device it was asked for: answered after a switch to
+-- another tab, it must not delete that device's layout of the same name.
+step("60u delete question answered on another tab", function()
+    keyui_settings.layout_edited_keyboard.Twin = one_key_layout()
+    keyui_settings.layout_edited_mouse.Twin = one_key_layout()
+    addon:ToggleControlsFrame(addon.keyboard_frame, "keyboard")
+    H.last_popup = nil
+    addon:confirm_delete_layout("Twin", "keyboard")
+    addon.controls_frame.mouse_button:Click()
+    if H.last_popup ~= "KEYUI_LAYOUT_CONFIRM_DELETE" or addon.active_control_tab ~= "mouse" then
+        problem(("60u delete question: popup=%s tab=%s"):format(
+            tostring(H.last_popup), tostring(addon.active_control_tab)))
+    else
+        H.last_popup_info.OnAccept(StaticPopup1, StaticPopup1.data)
+    end
+    if keyui_settings.layout_edited_keyboard.Twin or not keyui_settings.layout_edited_mouse.Twin then
+        problem(("60u delete question: keyboard layout left=%s, mouse layout left=%s"):format(
+            tostring(keyui_settings.layout_edited_keyboard.Twin ~= nil),
+            tostring(keyui_settings.layout_edited_mouse.Twin ~= nil)))
+    end
+    keyui_settings.layout_edited_keyboard.Twin = nil
+    keyui_settings.layout_edited_mouse.Twin = nil
+    addon.controls_frame:Hide()
+end)
+
+-- A profile import builds the Controls window anew, with empty modifier checkboxes: the
+-- keys leave the layer a checkbox had pinned.
+step("60v shift pinned for a profile import", function()
+    addon.keyboard_frame.controls_button:Click()
+    click_to(addon.controls_frame.shift_cb, true)
+end, { layer = "SHIFT-" })
+step("60v profile imported with shift pinned", function()
+    local ok, err = addon:ImportProfileString(addon:SerializeProfile(addon:BuildProfileSnapshot()))
+    if not ok then problem("60v profile import: " .. tostring(err)) end
+    if addon.modif.SHIFT or addon.shift_checkbox or addon.current_modifier_string ~= "" then
+        problem(("60v profile imported with shift pinned: modifier=%s pinned=%s layer='%s'"):format(
+            tostring(addon.modif.SHIFT), tostring(addon.shift_checkbox), tostring(addon.current_modifier_string)))
+    end
+    if addon:get_controls_frame().shift_cb:GetChecked() then
+        problem("60v profile imported with shift pinned: the new Controls window has Shift ticked")
+    end
+end)
+check_no_capture("60v profile imported with shift pinned")
+
+-- ESC during a layout edit. With "Close on ESC" off it leaves KeyUI alone, the edit and
+-- its dialog included; with it on, KeyUI closes and the edit is discarded with its dialogs.
+step("60w ESC during a layout edit, Close on ESC off", function()
+    keyui_settings.close_on_esc = false
+    addon:ApplyEscClose()
+    start_edit("keyboard")
+    H.press_escape()
+    if addon:GetEditedDevice() and not addon.edit_layout_dialog:IsShown() then
+        problem("60w ESC, Close on ESC off: the keyboard is still being edited and the Edit Layout dialog is gone")
+    end
+    addon.edit_layout_dialog.save_button:Click()
+    H.press_escape()
+    if not addon.name_input_dialog:IsShown() then
+        problem("60w ESC, Close on ESC off: the name dialog is gone, the edit is not")
+    end
+    abandon_edit()
+    if addon.edit_layout_dialog:IsShown() or addon.name_input_dialog:IsShown() then
+        problem("60w ESC, Close on ESC off: a dialog is left after Cancel")
+    end
+end)
+no_edit_left("60w ESC during a layout edit, Close on ESC off")
+step("60w ESC during a layout edit, Close on ESC on", function()
+    keyui_settings.close_on_esc = true
+    addon:ApplyEscClose()
+    start_edit("keyboard")
+    H.press_escape()
+    if addon.open or addon.edit_layout_dialog:IsShown() or addon:GetEditedDevice() then
+        problem(("60w ESC, Close on ESC on: open=%s dialog=%s edit on %s"):format(tostring(addon.open),
+            tostring(addon.edit_layout_dialog:IsShown()), tostring(addon:GetEditedDevice())))
+    end
+    SlashCmdList["KeyUI"]("")
+    addon.keyboard_frame.controls_button:Click()
+    addon.controls_frame.edit_layout_button:Click()
+    addon.edit_layout_dialog.save_button:Click()
+    H.press_escape()
+    if addon.open or addon.name_input_dialog:IsShown() or addon:GetEditedDevice() then
+        problem(("60w ESC at the name dialog, Close on ESC on: open=%s dialog=%s edit on %s"):format(
+            tostring(addon.open), tostring(addon.name_input_dialog:IsShown()), tostring(addon:GetEditedDevice())))
+    end
+    SlashCmdList["KeyUI"]("")
+    keyui_settings.close_on_esc = false
+    addon:ApplyEscClose()
+end)
+check_no_capture("60w ESC during a layout edit")
+
+-- The tutorial: a hint at the way to the Controls window, then one at its layout menu.
+-- The mouse has no Controls tab, its Controls entry is in the arrow menu.
+local function hint_at(hint, target)
+    return hint ~= nil and hint:IsVisible() and select(2, hint:GetPoint()) == target
+end
+local function open_for_tutorial(keyboard, mouse_shown, controller)
+    if addon.open then addon:hide_all_frames() end
+    keyui_settings.show_keyboard, keyui_settings.show_mouse, keyui_settings.show_controller =
+        keyboard, mouse_shown, controller
+    keyui_settings.tutorial_completed = false
+    addon.tutorial_frame1_created = false
+    SlashCmdList["KeyUI"]("")
+end
+step("60x tutorial for a mouse-only user", function()
+    open_for_tutorial(false, true, false)
+    if not hint_at(addon.tutorial_frame1, addon.mouse_image.menu_button) then
+        problem("60x tutorial, mouse only: no hint at the menu button of the mouse")
+    end
+    addon.mouse_image.menu_button:Click()
+    if addon.tutorial_frame1 and addon.tutorial_frame1:IsVisible() then
+        problem("60x tutorial, mouse only: the first hint stays after the click")
+    end
+    addon:ToggleControlsFrame(addon.mouse_image, "mouse")   -- the menu's Controls entry
+    if not hint_at(addon.tutorial_frame2, addon.mouse_selector) then
+        problem("60x tutorial, mouse only: no hint at the layout menu")
+    end
+    if addon.mouse_selector then addon.mouse_selector:Click() end
+    if keyui_settings.tutorial_completed ~= true or (addon.tutorial_frame2 and addon.tutorial_frame2:IsVisible()) then
+        problem("60x tutorial, mouse only: not completed by a click on the layout menu")
+    end
+    addon.controls_frame:Hide()
+end)
+step("60x tutorial with keyboard and mouse", function()
+    open_for_tutorial(true, true, false)
+    if not hint_at(addon.tutorial_frame1, addon.keyboard_frame.controls_button) then
+        problem("60x tutorial: no hint at the Controls tab of the keyboard")
+    end
+    addon.keyboard_frame.controls_button:Click()
+    if addon.tutorial_frame1:IsVisible() or not hint_at(addon.tutorial_frame2, addon.keyboard_selector) then
+        problem("60x tutorial: Controls opened, the hint is not at the keyboard's layout menu")
+    end
+    addon.controls_frame.mouse_button:Click()
+    if not hint_at(addon.tutorial_frame2, addon.mouse_selector) then
+        problem("60x tutorial: the hint did not follow to the Mouse tab")
+    end
+    addon.mouse_selector:Click()
+    if keyui_settings.tutorial_completed ~= true or addon.tutorial_frame2:IsVisible() then
+        problem("60x tutorial: not completed by a click on the layout menu")
+    end
+    addon:hide_all_frames()
+    keyui_settings.show_controller = true
+    SlashCmdList["KeyUI"]("")
+end)
+check_no_capture("60x tutorial")
+
+-- The proc glow is sized from the icon, and the icon changes its size with the key style.
+local function glow_fits(key)
+    local alert, ring = key.SpellActivationAlert, key.KeyUI_ProcAltGlow
+    local glow, factor = alert, 1.4
+    if ring and ring:IsShown() then glow, factor = ring, 1.1 end
+    if not (glow and glow:IsShown()) then return false, "no glow" end
+    return math.abs(glow:GetWidth() - key.icon:GetWidth() * factor) < 0.01,
+        ("glow %s wide on an icon of %s"):format(tostring(glow:GetWidth()), tostring(key.icon:GetWidth()))
+end
+step("60y key style changed with a proc up", function()
+    S.procs[133] = true
+    H.fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 133)
+    H.flush()
+    local key = keyboard_key("1")
+    local style, icon_before = keyui_settings.key_style, key.icon:GetWidth()
+    local ok, what = glow_fits(key)
+    if not ok then problem("60y proc glow before the key style changed: " .. what) end
+    addon:SetKeyStyle(style == "flat" and "keycap" or "flat")
+    H.flush()
+    if key.icon:GetWidth() == icon_before then
+        problem("60y proc glow: the icon kept its size with another key style")
+    end
+    ok, what = glow_fits(key)
+    if not ok then problem("60y proc glow after the key style changed: " .. what) end
+    addon:SetKeyStyle(style)
+    S.procs[133] = nil
+    H.fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 133)
+    H.flush()
+end)
+
+-- Where this installation stands is no part of a profile.
+step("60y2 profile without the tutorial and debug flags", function()
+    local snapshot = addon:BuildProfileSnapshot()
+    if snapshot.settings.tutorial_completed ~= nil or snapshot.settings.performance_debug ~= nil then
+        problem("60y2 profile export: carries tutorial_completed or performance_debug")
+    end
+    -- A profile exported by an older version does carry them.
+    snapshot.settings.tutorial_completed = false
+    snapshot.settings.performance_debug = true
+    keyui_settings.tutorial_completed, keyui_settings.performance_debug = true, false
+    local ok, err = addon:ImportProfileString(addon:SerializeProfile(snapshot))
+    if not ok then problem("60y2 profile import: " .. tostring(err)) end
+    if keyui_settings.tutorial_completed ~= true or keyui_settings.performance_debug ~= false then
+        problem(("60y2 profile import: tutorial_completed=%s performance_debug=%s taken from the profile"):format(
+            tostring(keyui_settings.tutorial_completed), tostring(keyui_settings.performance_debug)))
+    end
+end)
+
+-- Saved variables that are no table: KeyUI starts with its defaults.
+step("60y3 saved variables that are no table", function()
+    local saved = keyui_settings
+    keyui_settings = "damaged"
+    local ok, err = pcall(addon.InitializeSettings, addon)
+    if not ok or type(keyui_settings) ~= "table" or keyui_settings.show_keyboard == nil
+        or type(keyui_settings.layout_edited_keyboard) ~= "table" then
+        problem("60y3 saved variables that are no table: " .. tostring(err or type(keyui_settings)))
+    end
+    keyui_settings = saved
+end, { oracle = false })
+
+-- The controller frame is as wide as the picture of the family needs, also after another
+-- family was shown; its keys stay on the screen when dragged, like the others.
+step("60y4 controller frame width per family", function()
+    local before_name = next(keyui_settings.layout_current_controller)
+    local before_layout = keyui_settings.layout_current_controller[before_name]
+    for _, case in ipairs({ { "ds5", 920 }, { "xbox", 950 }, { "deck", 920 }, { "ds4", 950 } }) do
+        addon:select_custom_controller_layout("Width " .. case[1], addon.default_controller_layouts[case[1]])
+        if addon.controller_frame:GetWidth() ~= case[2] then
+            problem(("60y4 controller width: %s is %s wide, expected %d"):format(case[1],
+                tostring(addon.controller_frame:GetWidth()), case[2]))
+        end
+    end
+    local key = addon.keys_controller[1]
+    if not (key and key:IsClampedToScreen()) then
+        problem("60y4 controller keys can be dragged off the screen")
+    end
+    addon:select_custom_controller_layout(before_name, before_layout)
+end)
+
+-- The device tiles of the first-start window are back at their size after a hover.
+local function tile_sizes(tile)
+    local sizes = { ("%s x %s"):format(tostring(tile:GetWidth()), tostring(tile:GetHeight())) }
+    for _, child in ipairs(tile._children) do
+        if child:GetWidth() and child:GetWidth() > 0 then
+            sizes[#sizes + 1] = ("border %s x %s"):format(tostring(child:GetWidth()), tostring(child:GetHeight()))
+        end
+    end
+    return table.concat(sizes, ", ")
+end
+step("60y5 selection tiles after a hover", function()
+    addon:hide_all_frames()
+    local shown = { keyui_settings.show_keyboard, keyui_settings.show_mouse, keyui_settings.show_controller }
+    keyui_settings.show_keyboard, keyui_settings.show_mouse, keyui_settings.show_controller = false, false, false
+    SlashCmdList["KeyUI"]("")
+    local selection, tiles = addon.selection_frame, 0
+    if not (selection and selection:IsShown()) then
+        problem("60y5 selection: no selection window with every device off")
+    else
+        for _, tile in ipairs(selection._children) do
+            if tile:GetScript("OnEnter") and tile:GetScript("OnMouseDown") then
+                tiles = tiles + 1
+                local before = tile_sizes(tile)
+                H.run_script(tile, "OnEnter")
+                local hovered = tile_sizes(tile)
+                H.run_script(tile, "OnLeave")
+                local after = tile_sizes(tile)
+                if hovered == before or not before:find("border 250 x 500", 1, true) then
+                    problem(("60y5 selection tile %d: %s, hovered %s"):format(tiles, before, hovered))
+                end
+                if before ~= after then
+                    problem(("60y5 selection tile %d: %s before the hover, %s after"):format(tiles, before, after))
+                end
+            end
+        end
+        if tiles ~= 3 then problem("60y5 selection: " .. tiles .. " device tiles found, expected 3") end
+        selection:Hide()
+    end
+    keyui_settings.show_keyboard, keyui_settings.show_mouse, keyui_settings.show_controller =
+        shown[1], shown[2], shown[3]
+    SlashCmdList["KeyUI"]("")
+end, { oracle = false })
+
+-- A name that is refused leaves the rename and the copy popup up: the client keeps a
+-- popup whose OnAccept returns true.
+step("60y6 rename and copy with a refused name", function()
+    keyui_settings.layout_edited_keyboard.Twin = one_key_layout()
+    keyui_settings.layout_edited_keyboard.Taken = one_key_layout()
+    local function accept(show, source, name)
+        addon[show](addon, "keyboard", source)
+        StaticPopup1.EditBox:SetText(name)
+        return H.last_popup_info.OnAccept(StaticPopup1, StaticPopup1.data)
+    end
+    for _, show in ipairs({ "ShowLayoutRenamePopup", "ShowLayoutCopyPopup" }) do
+        if accept(show, "Twin", "Taken") ~= true then
+            problem("60y6 " .. show .. ": a name that is taken closes the popup")
+        end
+    end
+    if accept("ShowLayoutCopyPopup", "Twin", "Twin 2") or not keyui_settings.layout_edited_keyboard["Twin 2"] then
+        problem("60y6 copy: a good name is refused or leaves the popup up")
+    end
+    if accept("ShowLayoutRenamePopup", "Twin 2", "Twin 3") or not keyui_settings.layout_edited_keyboard["Twin 3"]
+        or keyui_settings.layout_edited_keyboard["Twin 2"] then
+        problem("60y6 rename: a good name is refused or leaves the popup up")
+    end
+    for _, name in ipairs({ "Twin", "Taken", "Twin 2", "Twin 3" }) do
+        keyui_settings.layout_edited_keyboard[name] = nil
+    end
+    StaticPopup_Hide(H.last_popup)
+
+    local mark = #H.printed
+    SlashCmdList["KeyUI"]("help")
+    if not printed_since(mark, "/keyui open") then
+        problem("60y6 /keyui help does not name /keyui open")
+    end
+end)
+
+step("60z hidden and saved again", function()
     H.fire("PLAYER_LOGOUT")
     keyui_settings.combat_mode = "hide"   -- for the Full Reset step
 end)
@@ -2202,5 +2647,6 @@ table.sort(unknown)
 if #unknown > 0 then
     io.stderr:write("harness: widget methods without a stub (returned nil): " .. table.concat(unknown, " ") .. "\n")
 end
+if cover_flush then cover_flush() end
 io.stderr:write(("harness: %s, %d problem(s)\n"):format(H.flavor, problems))
 os.exit(problems > 0 and 1 or 0)

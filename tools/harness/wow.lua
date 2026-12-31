@@ -52,6 +52,9 @@ H.state = {
     cvars = {},         -- CVar name -> boolean, for C_CVar.GetCVarBool
     modified_clicks = {}, -- GetModifiedClick action -> "SHIFT", ...; "NONE" when unset
     binding_list = {},  -- GetBinding(i) -> { command, category }, in the client's order
+    keys_down = {},     -- key name -> true while held (IsKeyDown)
+    macro_slots = {},   -- macro slot -> macro name, for GetMacroInfo(index)
+    cursor = nil,       -- what the cursor holds: { kind = "spell", id = ..., texture = ... }
 }
 
 local function record_error(err)
@@ -231,9 +234,101 @@ function Widget:SetShown(shown)
     if shown then self:Show() else self:Hide() end
 end
 
-function Widget:SetPoint(...) if blocked(self, "SetPoint") then return end self._point = { ... } end
-function Widget:ClearAllPoints() if blocked(self, "ClearAllPoints") then return end self._point = nil end
-function Widget:SetAllPoints() if blocked(self, "SetAllPoints") then return end end
+-- Geometry. A widget's rectangle is worked out in screen pixels from its anchors, its size
+-- and the scales above it, and handed out in the widget's own units, as the client does.
+-- So the positions KeyUI saves (a layout's key coordinates, a frame's centre) are the ones
+-- it would save in the game, and a step can compare them with what was loaded.
+local SCREEN_WIDTH, SCREEN_HEIGHT = 1920, 1080
+local ANCHORS = {
+    TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 },
+    LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 }, RIGHT = { 1, 0.5 },
+    BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
+}
+
+local function effective_scale(w)
+    local scale = 1
+    while w do
+        scale = scale * (w._scale or 1)
+        w = w._parent
+    end
+    return scale
+end
+
+-- One axis: two known edges give the span, one known edge or the middle needs the size.
+local function span(known, size)
+    if known[0] and known[1] then return known[0], known[1] end
+    if known[0] then return known[0], known[0] + size end
+    if known[1] then return known[1] - size, known[1] end
+    if known[0.5] then return known[0.5] - size / 2, known[0.5] + size / 2 end
+    return nil
+end
+
+-- left, bottom, right, top in screen pixels; nil while the anchors give no rectangle
+-- (the client's GetLeft and friends return nil then, too).
+local function rect(w, depth)
+    if w._screen then return 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT end
+    depth = depth or 0
+    if not w._points or depth > 30 then return nil end
+    local scale = effective_scale(w)
+    local xs, ys = {}, {}
+    for point, anchor in pairs(w._points) do
+        local left, bottom, right, top = 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT
+        if anchor[1] then
+            left, bottom, right, top = rect(anchor[1], depth + 1)
+            if not left then return nil end
+        end
+        local from, to = ANCHORS[point], ANCHORS[anchor[2]]
+        xs[from[1]] = left + (right - left) * to[1] + anchor[3] * scale
+        ys[from[2]] = bottom + (top - bottom) * to[2] + anchor[4] * scale
+    end
+    local left, right = span(xs, (w._width or 0) * scale)
+    local bottom, top = span(ys, (w._height or 0) * scale)
+    if not left or not bottom then return nil end
+    return left, bottom, right, top
+end
+H.rect = rect
+
+-- SetPoint(point [, relativeTo [, relativePoint]] [, x, y]); relativeTo defaults to the
+-- parent, a frame without one is anchored to the screen.
+local function remember_point(w, point, a, b, c, d)
+    if type(point) ~= "string" or not ANCHORS[point] then return end
+    local relative, relative_point, x, y
+    if type(a) == "number" then
+        relative, relative_point, x, y = w._parent, point, a, b
+    else
+        relative = a
+        if type(relative) == "string" then relative = _G[relative] end
+        if relative == nil then relative = w._parent end
+        if type(b) == "number" then
+            relative_point, x, y = point, b, c
+        else
+            relative_point, x, y = b or point, c, d
+        end
+    end
+    if not ANCHORS[relative_point] then relative_point = point end
+    w._points = w._points or {}
+    w._points[point] = { relative, relative_point, x or 0, y or 0 }
+end
+
+function Widget:SetPoint(...)
+    if blocked(self, "SetPoint") then return end
+    self._point = { ... }
+    remember_point(self, ...)
+end
+function Widget:ClearAllPoints()
+    if blocked(self, "ClearAllPoints") then return end
+    self._point = nil
+    self._points = nil
+end
+function Widget:SetAllPoints(relative)
+    if blocked(self, "SetAllPoints") then return end
+    if type(relative) == "string" then relative = _G[relative] end
+    if type(relative) ~= "table" then relative = self._parent end
+    self._points = {
+        TOPLEFT = { relative, "TOPLEFT", 0, 0 },
+        BOTTOMRIGHT = { relative, "BOTTOMRIGHT", 0, 0 },
+    }
+end
 function Widget:GetPoint() if self._point then return unpack(self._point) end end
 function Widget:GetNumPoints() return self._point and 1 or 0 end
 function Widget:SetWidth(v) if blocked(self, "SetWidth") then return end self._width = v end
@@ -242,16 +337,45 @@ function Widget:SetSize(w, h) if blocked(self, "SetSize") then return end self._
 function Widget:GetWidth() return self._width end
 function Widget:GetHeight() return self._height end
 function Widget:GetSize() return self._width, self._height end
-function Widget:GetLeft() return 0 end
-function Widget:GetRight() return self._width end
-function Widget:GetTop() return 0 end
-function Widget:GetBottom() return -self._height end
-function Widget:GetCenter() return 500, 400 end
+function Widget:GetLeft()
+    local left = rect(self)
+    if left then return left / effective_scale(self) end
+end
+function Widget:GetRight()
+    local left, _, right = rect(self)
+    if left then return right / effective_scale(self) end
+end
+function Widget:GetTop()
+    local left, _, _, top = rect(self)
+    if left then return top / effective_scale(self) end
+end
+function Widget:GetBottom()
+    local left, bottom = rect(self)
+    if left then return bottom / effective_scale(self) end
+end
+function Widget:GetCenter()
+    local left, bottom, right, top = rect(self)
+    if left then
+        local scale = effective_scale(self)
+        return (left + right) / 2 / scale, (bottom + top) / 2 / scale
+    end
+end
+-- The pointer drags a moving widget: H.move shifts it by dx, dy screen pixels. The client
+-- re-anchors a moved frame to the screen, so its old anchor is gone afterwards.
+function H.move(w, dx, dy)
+    local left, _, _, top = rect(w)
+    if not left or not w._moving then return false end
+    local scale = effective_scale(w)
+    local x, y = (left + dx) / scale, (top + dy) / scale
+    w._point = { "TOPLEFT", UIParent, "BOTTOMLEFT", x, y }
+    w._points = { TOPLEFT = { false, "BOTTOMLEFT", x, y } }
+    return true
+end
 function Widget:SetAlpha(a) self._alpha = a end
 function Widget:GetAlpha() return self._alpha end
 function Widget:SetScale(s) if blocked(self, "SetScale") then return end self._scale = s end
 function Widget:GetScale() return self._scale end
-function Widget:GetEffectiveScale() return self._scale end
+function Widget:GetEffectiveScale() return effective_scale(self) end
 function Widget:SetFrameLevel(l) if blocked(self, "SetFrameLevel") then return end self._level = l end
 function Widget:GetFrameLevel() return self._level end
 function Widget:SetFrameStrata(s) self._strata = s end
@@ -320,7 +444,8 @@ function Widget:IsGamePadButtonEnabled() return self._gamepad == true end
 function Widget:RegisterForClicks(...) if blocked(self, "RegisterForClicks") then return end self._clicks = { ... } end
 function Widget:RegisterForDrag() end
 function Widget:SetMovable() end
-function Widget:SetClampedToScreen() end
+function Widget:SetClampedToScreen(clamped) self._clamped = clamped and true or false end
+function Widget:IsClampedToScreen() return self._clamped == true end
 function Widget:StartMoving() if blocked(self, "StartMoving") then return end self._moving = true end
 function Widget:StopMovingOrSizing() if blocked(self, "StopMovingOrSizing") then return end self._moving = false end
 function Widget:SetPropagateKeyboardInput() end
@@ -343,6 +468,13 @@ function Widget:CreateAnimationGroup()
     return ag
 end
 function Widget:CreateAnimation() return new_widget("Animation", nil, nil) end
+function Widget:SetOffset() end
+function Widget:SetDuration() end
+function Widget:SetOrder() end
+function Widget:SetSmoothing() end
+function Widget:SetFromAlpha() end
+function Widget:SetToAlpha() end
+function Widget:SetStartDelay() end
 function Widget:Play() self._playing = true end
 function Widget:Stop() self._playing = false end
 function Widget:IsPlaying() return self._playing == true end
@@ -367,7 +499,11 @@ function Widget:SetText(text)
     end
     self._text = text
 end
-function Widget:GetText() return self._text end
+-- An edit box always has a text, an empty one at first; a font string has none until set.
+function Widget:GetText()
+    if self._text == nil and self._kind == "EditBox" then return "" end
+    return self._text
+end
 function Widget:SetFormattedText(fmt, ...) self._text = fmt:format(...) end
 function Widget:SetFont(path, size, flags) self._font = { path, size, flags } return true end
 function Widget:GetFont() if self._font then return unpack(self._font) end return "Fonts\\FRIZQT__.TTF", 12, "" end
@@ -412,7 +548,13 @@ function Widget:SetEnabled(v) self._disabled = not v end
 function Widget:IsEnabled() return not self._disabled end
 function Widget:SetChecked(v) self._checked = v and true or false end
 function Widget:GetChecked() return self._checked == true end
-function Widget:Click(button) run_script(self, "OnClick", button or "LeftButton", false) end
+-- A click toggles a check button before its OnClick runs, as in the client.
+function Widget:Click(button)
+    if self._kind == "CheckButton" then
+        self._checked = not self._checked
+    end
+    run_script(self, "OnClick", button or "LeftButton", false)
+end
 function Widget:SetFocus() end
 function Widget:ClearFocus() end
 function Widget:HighlightText() end
@@ -420,7 +562,19 @@ function Widget:SetAutoFocus() end
 function Widget:SetMaxLetters(n) self._max_letters = n end
 function Widget:SetMinMaxValues(lo, hi) self._min, self._max = lo, hi end
 function Widget:SetValueStep() end
-function Widget:SetValue(v) self._value = v end
+-- A slider keeps its value inside its range and tells OnValueChanged about every change,
+-- but not about being set to the value it already has.
+function Widget:SetValue(v)
+    if self._kind ~= "Slider" then
+        self._value = v
+        return
+    end
+    if self._min and v < self._min then v = self._min end
+    if self._max and v > self._max then v = self._max end
+    if self._value == v then return end
+    self._value = v
+    run_script(self, "OnValueChanged", v, false)
+end
 function Widget:GetValue() return self._value end
 function Widget:GetID() return self._id or 0 end
 function Widget:SetID(id) self._id = id end
@@ -510,6 +664,18 @@ function CreateFont(name)
 end
 
 UIParent = CreateFrame("Frame", "UIParent")
+UIParent._screen = true
+UIParent:SetSize(SCREEN_WIDTH, SCREEN_HEIGHT)
+-- Blizzard's action buttons (Blizzard_ActionBar/Shared/ActionButtonUtil.lua). Mappings.lua
+-- reads them once at load; a pressed key shows their pushed texture.
+for _, prefix in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+    "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }) do
+    for index = 1, 12 do
+        local button = CreateFrame("CheckButton", prefix .. index, UIParent)
+        button:GetNormalTexture():Show()
+        button:GetPushedTexture():Hide()
+    end
+end
 WorldFrame = CreateFrame("Frame", "WorldFrame")
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
 GameTooltip:Hide()
@@ -560,7 +726,34 @@ function StaticPopup_Hide(which)
         H.last_popup = nil
     end
 end
-function StaticPopup_OnClick() end
+-- StaticPopup.lua on all five clients: button 1 runs OnAccept, any other OnCancel; the
+-- dialog stays up when the handler returns something truthy.
+function StaticPopup_OnClick(dialog, index)
+    local info = H.last_popup_info
+    if dialog ~= popup or not info or not popup:IsShown() then return end
+    local handler = index == 1 and (info.OnAccept or info.OnButton1) or index ~= 1 and info.OnCancel
+    local hide = true
+    if handler then
+        local ok, keep = xpcall(function()
+            if index == 1 then return handler(popup, popup.data, popup.data2) end
+            return handler(popup, popup.data, "clicked")
+        end, traceback)
+        if ok then hide = not keep else record_error(keep) end
+    end
+    if hide and popup:IsShown() then
+        popup:Hide()
+        if info.OnHide then protected_call(info.OnHide, popup, popup.data) end
+    end
+end
+-- A click on a button of the popup on screen (1 = the first button), and Enter or Escape
+-- in its edit box.
+function H.popup_click(index) StaticPopup_OnClick(popup, index or 1) end
+function H.popup_key(key)
+    local info = H.last_popup_info
+    local handler = info and popup:IsShown()
+        and (key == "ENTER" and info.EditBoxOnEnterPressed or key == "ESCAPE" and info.EditBoxOnEscapePressed)
+    if handler then protected_call(handler, popup.EditBox, popup.data) end
+end
 function HideUIPanel(f) if f then f:Hide() end end
 function GameTooltip_SetTitle() end
 function GameTooltip_AddNormalLine() end
@@ -570,10 +763,30 @@ function GameTooltip_AddNormalLine() end
 ---------------------------------------------------------------------------
 
 local timers = {}
+function H.after_frame(fn) timers[#timers + 1] = fn end
+H.tickers = {}
+-- One round of every ticker still running.
+function H.tick(times)
+    for _ = 1, times or 1 do
+        local running = {}
+        for _, ticker in ipairs(H.tickers) do
+            if not ticker._cancelled then
+                protected_call(ticker._fn, ticker)
+                if not ticker._cancelled then running[#running + 1] = ticker end
+            end
+        end
+        H.tickers = running
+    end
+end
 C_Timer = {
     After = function(_, fn) timers[#timers + 1] = fn end,
+    -- Tickers run when a scenario asks for it (H.tick), not with every frame.
     NewTicker = function(_, fn)
-        return { Cancel = function() end, IsCancelled = function() return false end }
+        local ticker = { _fn = fn }
+        function ticker:Cancel() self._cancelled = true end
+        function ticker:IsCancelled() return self._cancelled == true end
+        H.tickers[#H.tickers + 1] = ticker
+        return ticker
     end,
     NewTimer = function(_, fn)
         timers[#timers + 1] = fn
@@ -642,7 +855,8 @@ libs["LibDataBroker-1.1"] = { NewDataObject = function(_, name, obj) H.ldb = obj
 -- As in the library: the button keeps the table it was registered with (H.minimap_db) and
 -- writes its position there; only Refresh with a table replaces it.
 libs["LibDBIcon-1.0"] = {
-    Register = function(_, _, _, db) H.minimap_db = db end, Show = function() end, Hide = function() end,
+    Register = function(_, _, _, db) H.minimap_db = db end,
+    Show = function() H.minimap_shown = true end, Hide = function() H.minimap_shown = false end,
     IsRegistered = function() return true end,
     Refresh = function(_, _, db) if db then H.minimap_db = db end end,
 }
@@ -665,6 +879,8 @@ local function settings_object()
 end
 local category_id = 0
 H.proxy_settings = {}
+H.settings_by_object = setmetatable({}, { __mode = "k" })
+H.settings_buttons = {}     -- name -> the click function of a button in the panel
 Settings = {
     VarType = { Boolean = "boolean", Number = "number", String = "string" },
     Default = { True = true, False = false },
@@ -675,17 +891,40 @@ Settings = {
         return category, layout
     end,
     RegisterAddOnCategory = function() end,
-    -- Proxy settings keep their getter and setter, so a step can change one the way the
-    -- Options panel does (Settings.SetValue below).
-    RegisterProxySetting = function(_, variable, _, _, _, get, set)
-        H.proxy_settings[variable] = { get = get, set = set }
-        return settings_object()
+    -- Proxy settings keep what they were registered with, so a step can read and change one
+    -- the way the Options panel does (Settings.SetValue below) and look at its control:
+    -- H.proxy_settings[variable] = { get, set, type, name, default, control = "checkbox" |
+    -- "dropdown" | "slider", tooltip, options (the dropdown's generator), slider (min, max,
+    -- step, formatter) }.
+    RegisterProxySetting = function(_, variable, var_type, name, default, get, set)
+        local setting = settings_object()
+        local proxy = { get = get, set = set, type = var_type, name = name, default = default }
+        H.proxy_settings[variable] = proxy
+        H.settings_by_object[setting] = proxy
+        return setting
     end,
     RegisterAddOnSetting = function() return settings_object() end,
-    CreateCheckbox = function() return settings_object() end,
-    CreateDropdown = function() return settings_object() end,
-    CreateSlider = function() return settings_object() end,
-    CreateSliderOptions = function() return settings_object() end,
+    CreateCheckbox = function(_, setting, tooltip)
+        local proxy = H.settings_by_object[setting]
+        if proxy then proxy.control, proxy.tooltip = "checkbox", tooltip end
+        return settings_object()
+    end,
+    CreateDropdown = function(_, setting, options, tooltip)
+        local proxy = H.settings_by_object[setting]
+        if proxy then proxy.control, proxy.options, proxy.tooltip = "dropdown", options, tooltip end
+        return settings_object()
+    end,
+    CreateSlider = function(_, setting, options, tooltip)
+        local proxy = H.settings_by_object[setting]
+        if proxy then proxy.control, proxy.slider, proxy.tooltip = "slider", options, tooltip end
+        return settings_object()
+    end,
+    CreateSliderOptions = function(min, max, step)
+        return {
+            min = min, max = max, step = step,
+            SetLabelFormatter = function(self, label, formatter) self.label, self.formatter = label, formatter end,
+        }
+    end,
     CreateControlTextContainer = function()
         local data = {}
         return { Add = function(_, v, label) data[#data + 1] = { v, label } end, GetData = function() return data end }
@@ -702,6 +941,7 @@ Settings = {
 function CreateSettingsButtonInitializer(name, buttonText, buttonClick, tooltip, addSearchTags)
     -- The client asserts the same (Blizzard_SettingControls.lua).
     assert(addSearchTags ~= nil)
+    H.settings_buttons[name] = buttonClick
     H.search_tagged_buttons = H.search_tagged_buttons or {}
     if addSearchTags then
         H.search_tagged_buttons[#H.search_tagged_buttons + 1] = name
@@ -717,11 +957,34 @@ MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 -- The client hands an entry's text to FontString:SetTextToFit when the menu shows, which
 -- takes a string, a number or nil; anything else is a Lua warning (issue #86).
 H.menu_actions = {}
+H.menu_checked = {}   -- entry text -> the function that says whether it is ticked
 H.menu_texts = {}
 local MENU_TEXT_METHODS = { CreateButton = true, CreateCheckbox = true, CreateRadio = true, CreateTitle = true }
-local function menu_description()
-    return setmetatable({}, { __index = function(_, method)
-        return function(_, text, fn, set_selected)
+-- What an initializer of a menu entry is handed: the entry's button, as the menu builds it.
+-- A menu description as a generator sees it. Every entry is recorded by its text in
+-- H.menu_actions, and once more as "<parent> > <text>", so that equal texts under
+-- different parents can be told apart ("Copy Layout" under each custom layout).
+local menu_button
+local function menu_description(label)
+    return setmetatable({ _label = label }, { __index = function(_, method)
+        return function(self, text, fn, set_selected)
+            local function record(action)
+                H.menu_actions[text] = action
+                if rawget(self, "_label") then H.menu_actions[self._label .. " > " .. text] = action end
+            end
+            if method == "AddInitializer" and type(text) == "function" then
+                -- The entry's button as the menu builds it, with the utility buttons a
+                -- generator may attach (MenuTemplates.AttachAutoHide*Button).
+                if not menu_button then
+                    menu_button = CreateFrame("Button", nil, UIParent)
+                    menu_button.fontString = menu_button:CreateFontString()
+                    function menu_button:AttachTexture() return self:CreateTexture() end
+                end
+                menu_button._entry = rawget(self, "_label")
+                H.menu_initializers = (H.menu_initializers or 0) + 1
+                protected_call(text, menu_button, self, { Close = function() H.menu_closed = true end })
+                return
+            end
             if MENU_TEXT_METHODS[method] then
                 local kind = type(text)
                 if kind == "string" then
@@ -731,16 +994,20 @@ local function menu_description()
                         :format(method, kind))
                 end
             end
-            if method == "CreateButton" or method == "CreateCheckbox" then
+            if method == "CreateButton" then
                 H.menu_entries = (H.menu_entries or 0) + 1
                 if type(text) == "string" and type(fn) == "function" then
-                    H.menu_actions[text] = fn
+                    record(fn)
                 end
-            elseif method == "CreateRadio" and type(text) == "string"
-                and type(set_selected) == "function" then
-                H.menu_actions[text] = set_selected
+            elseif (method == "CreateRadio" or method == "CreateCheckbox") and type(text) == "string" then
+                -- (text, isSelected, setSelected): a click runs setSelected.
+                if method == "CreateCheckbox" then H.menu_entries = (H.menu_entries or 0) + 1 end
+                if type(set_selected) == "function" then record(set_selected) end
+                if type(fn) == "function" then H.menu_checked[text] = fn end
+            elseif method == "SetTooltip" and type(text) == "function" then
+                protected_call(text, {})
             end
-            return menu_description()
+            return menu_description(type(text) == "string" and text or nil)
         end
     end })
 end
@@ -750,7 +1017,24 @@ MenuUtil = {
         return nil
     end,
 }
-MenuTemplates = {}
+-- A click on a dropdown (WowStyle1DropdownTemplate): its generator fills the menu.
+function H.open_dropdown(dropdown)
+    wipe(H.menu_actions)
+    wipe(H.menu_texts)
+    wipe(H.menu_utility_buttons)
+    if dropdown._menu_generator then
+        protected_call(dropdown._menu_generator, dropdown, menu_description())
+    end
+end
+-- The small buttons a generator attaches to a menu entry (gear, cancel), in the order
+-- they were made: H.menu_utility_buttons[i] = { entry = <entry text>, button = <Button> }.
+H.menu_utility_buttons = {}
+local function utility_button(parent)
+    local button = CreateFrame("Button", nil, parent)
+    H.menu_utility_buttons[#H.menu_utility_buttons + 1] = { entry = parent._entry, button = button }
+    return button
+end
+MenuTemplates = { AttachAutoHideGearButton = utility_button, AttachAutoHideCancelButton = utility_button }
 
 ---------------------------------------------------------------------------
 -- Game API backed by H.state
@@ -767,7 +1051,7 @@ function IsShiftKeyDown() return H.state.mods.shift end
 IsLeftAltKeyDown, IsRightAltKeyDown = IsAltKeyDown, function() return false end
 IsLeftControlKeyDown, IsRightControlKeyDown = IsControlKeyDown, function() return false end
 IsLeftShiftKeyDown, IsRightShiftKeyDown = IsShiftKeyDown, function() return false end
-function IsKeyDown() return false end
+function IsKeyDown(key) return H.state.keys_down[key] == true end
 function IsModifiedClick() return false end
 function GetModifiedClick(action) return H.state.modified_clicks[action] or "NONE" end
 C_CVar = {
@@ -822,6 +1106,8 @@ function SetBinding(key, action)
         return false
     end
     H.state.bindings[key] = action
+    -- The client tells every listener; it arrives with the next frame.
+    H.after_frame(function() H.fire("UPDATE_BINDINGS") end)
     return true
 end
 function SaveBindings()
@@ -834,18 +1120,48 @@ function GetActionInfo(slot)
     local a = H.state.actions[slot]
     if a then return a.kind or "spell", a.id end
 end
-function PickupAction() end
-function PlaceAction() end
-function ClearCursor() end
-function GetCursorInfo() return nil end
-function PickupMacro() end
+-- The cursor and the action slots, as the client moves actions: picking up empties the
+-- slot, placing swaps the cursor with what the slot held. Both fire ACTIONBAR_SLOT_CHANGED.
+local function swap_cursor_with_slot(slot)
+    local S = H.state
+    local held = S.actions[slot]
+    if not held and not S.cursor then return end
+    S.actions[slot] = S.cursor
+    S.cursor = held
+    H.fire("ACTIONBAR_SLOT_CHANGED", slot)
+end
+function PickupAction(slot) swap_cursor_with_slot(slot) end
+function PlaceAction(slot) swap_cursor_with_slot(slot) end
+function ClearCursor() H.state.cursor = nil end
+function GetCursorInfo()
+    local cursor = H.state.cursor
+    if cursor then return cursor.kind or "spell", cursor.id end
+    return nil
+end
+function PickupMacro(name)
+    if type(name) == "number" then name = H.state.macro_slots[name] end
+    H.state.cursor = { kind = "macro", id = name, texture = H.state.macros[name] }
+end
 function ToggleAutoCastPetAction() end
-function PetHasActionBar() return false end
-function GetPetActionInfo() return nil end
+-- The pet bar: H.state.pet_actions[i] = { name, texture, is_token, spell_id }; nil without
+-- a pet. Forms and stances: H.state.forms[i] = { icon, active, castable, spell_id }.
+function PetHasActionBar() return H.state.pet_actions ~= nil end
+function GetPetActionInfo(index)
+    local action = H.state.pet_actions and H.state.pet_actions[index]
+    if not action then return nil end
+    return action.name, action.texture, action.is_token, false, false, false, action.spell_id
+end
 function GetPetActionCooldown() return 0, 0, 0 end
-function GetShapeshiftFormInfo() return nil end
+function GetShapeshiftFormInfo(index)
+    local form = H.state.forms and H.state.forms[index]
+    if not form then return nil end
+    return form.icon, form.active, form.castable, form.spell_id
+end
+-- Macros by name (H.state.macros[name] = icon) and by slot: H.state.macro_slots[index] =
+-- name, 1-120 for the account, 121-138 for the character.
 function GetMacroInfo(name)
-    local icon = H.state.macros[name]
+    if type(name) == "number" then name = H.state.macro_slots[name] end
+    local icon = name and H.state.macros[name]
     if icon ~= nil then return name, icon, "" end
 end
 
@@ -886,7 +1202,7 @@ C_ActionBar = {
     ToggleAutoCastPetAction = function() end,
 }
 if MODERN then
-    C_ActionBar.PutActionInSlot = function() end
+    C_ActionBar.PutActionInSlot = function(slot) PlaceAction(slot) end
     C_ActionBar.GetActionCooldownDuration = function() return nil end
     C_ActionBar.GetActionChargeDuration = function() return nil end
     C_ActionBar.GetActionLossOfControlCooldownDuration = function() return nil end
@@ -923,6 +1239,7 @@ C_Spell = {
     PickupSpell = function(identifier)
         local _, s = spell_by(identifier)
         H.last_pickup = { id = s and s.id or identifier }
+        H.state.cursor = { kind = "spell", id = s and s.id or identifier, texture = s and s.texture }
     end,
     -- Spells are neither unless the session marks them (helpful = true / harmful = true).
     IsSpellHelpful = function(identifier)
@@ -952,6 +1269,12 @@ C_SpellBook = {
     IsSpellInSpellBook = function() return true end,
 }
 Enum = { SpellBookSpellBank = { Player = 0, Pet = 1 } }
+-- A spell dragged out of the spellbook, by its slot there.
+local function pickup_spellbook_slot(index)
+    local s = spell_list()[index]
+    H.last_pickup = { slot = index }
+    H.state.cursor = s and { kind = "spell", id = s.id, texture = s.texture } or nil
+end
 if MODERN then
     C_SpellBook.GetNumSpellBookSkillLines = function() return 1 end
     C_SpellBook.GetSpellBookSkillLineInfo = function()
@@ -961,7 +1284,7 @@ if MODERN then
         local s = spell_list()[i]
         return { name = s and s.name, spellID = s and s.id, subName = s and s.rank or "", isPassive = false }
     end
-    C_SpellBook.PickupSpellBookItem = function(i) H.last_pickup = { slot = i } end
+    C_SpellBook.PickupSpellBookItem = function(i) pickup_spellbook_slot(i) end
 else
     function GetNumSpellTabs() return 1 end
     function GetSpellTabInfo() return "General", nil, 0, #spell_list(), nil, 0 end
@@ -973,7 +1296,7 @@ else
         local s = spell_list()[i]
         if s then return s.name, s.rank or "", s.id end
     end
-    function PickupSpellBookItem(i) H.last_pickup = { slot = i } end
+    function PickupSpellBookItem(i) pickup_spellbook_slot(i) end
     function GetSpellInfo(id)
         local name, s = spell_by(id)
         if name then return name, nil, s.texture end
@@ -1076,6 +1399,17 @@ end
 
 -- Combat start as the client orders it: PLAYER_REGEN_DISABLED is handled while
 -- protected changes are still allowed, lockdown begins right after.
+-- ESC with nothing else to close: UIParent's CloseSpecialWindows hides every shown frame
+-- named in UISpecialFrames.
+function H.press_escape()
+    local names = {}
+    for i, name in ipairs(UISpecialFrames) do names[i] = name end
+    for _, name in ipairs(names) do
+        local frame = _G[name]
+        if frame and frame:IsShown() then frame:Hide() end
+    end
+end
+
 function H.enter_combat()
     H.state.combat = true
     H.fire("PLAYER_REGEN_DISABLED")

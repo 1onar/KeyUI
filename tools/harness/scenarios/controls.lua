@@ -1,0 +1,349 @@
+-- The Controls window: the size slider and its two arrows, every checkbox, the expander,
+-- the device tabs, the window itself and the name dialog of the layout editor.
+local T = ...
+local H, addon, S = T.H, T.addon, T.S
+
+S.actions[3] = { kind = "spell", id = 133, texture = 135812 }
+S.bindings["SHIFT-1"] = "ACTIONBUTTON2"
+S.bindings["ALT-CTRL-SHIFT-1"] = "ACTIONBUTTON3"
+
+-- Saved the other way round than the defaults, to see the window read them.
+local settings = T.settings()
+settings.show_empty_binds = false
+settings.show_interface_binds = false
+settings.show_pushed_texture = false
+settings.show_keypress_highlight = false
+settings.listen_to_modifier = false
+settings.dynamic_modifier = true
+settings.show_actionbar_mode = false
+settings.controls_expanded = false
+-- KeyUI stays open in a fight, so the cases can look at the window during one.
+settings.combat_mode = "stay"
+T.login(settings)
+T.open()
+
+local FRAMES = { keyboard = "keyboard_frame", mouse = "mouse_image", controller = "controller_frame" }
+local controls
+
+local function open_controls(device)
+    if addon.controls_frame and addon.controls_frame:IsShown() then addon.controls_frame:Hide() end
+    addon:ToggleControlsFrame(addon[FRAMES[device]], device)
+    controls = addon.controls_frame
+    return controls
+end
+
+local function slot_of(key) return key.active_slot or key.slot end
+
+local CHECKBOXES = {
+    { "empty_keys", "show_empty_binds" },
+    { "interface_keys", "show_interface_binds" },
+    { "highlight_buttons", "show_pushed_texture" },
+    { "keypress_highlight", "show_keypress_highlight" },
+    { "detect_modifier", "listen_to_modifier" },
+    { "dynamic_modifier", "dynamic_modifier" },
+    { "actionbar_mode", "show_actionbar_mode" },
+}
+
+T.case("the window shows what was saved", function()
+    open_controls("keyboard")
+    for _, entry in ipairs(CHECKBOXES) do
+        local checkbox = controls[entry[1] .. "_cb"]
+        T.check(checkbox:GetChecked() == keyui_settings[entry[2]], "%s is %s, the setting %s", entry[1],
+            tostring(checkbox:GetChecked()), tostring(keyui_settings[entry[2]]))
+    end
+    for _, name in ipairs({ "alt", "ctrl", "shift" }) do
+        T.check(not controls[name .. "_cb"]:GetChecked(), "%s starts checked", name)
+    end
+    T.check(controls:GetHeight() == 200 and not controls.empty_keys_cb:IsShown(),
+        "a collapsed window is %s high and shows its checkboxes: %s", tostring(controls:GetHeight()),
+        tostring(controls.empty_keys_cb:IsShown()))
+end)
+
+T.case("the expander", function()
+    open_controls("keyboard")
+    local names = { "empty_keys", "interface_keys", "highlight_buttons", "keypress_highlight", "detect_modifier",
+        "dynamic_modifier", "actionbar_mode", "alt", "ctrl", "shift" }
+    local collapsed_text = controls.expander_text:GetText()
+    H.run_script(controls.expander_text, "OnMouseDown", "LeftButton")
+    T.check(keyui_settings.controls_expanded == true and controls:GetHeight() == 400,
+        "expanded: setting %s, height %s", tostring(keyui_settings.controls_expanded), tostring(controls:GetHeight()))
+    T.check(controls.expander_text:GetText() ~= collapsed_text, "the expander keeps its text")
+    for _, name in ipairs(names) do
+        T.check(controls[name .. "_cb"]:IsShown() and controls[name .. "_text"]:IsShown(), "%s is not shown expanded", name)
+    end
+    H.run_script(controls.expander_text, "OnMouseDown", "LeftButton")
+    T.check(keyui_settings.controls_expanded == false and controls:GetHeight() == 200
+        and controls.expander_text:GetText() == collapsed_text, "collapsing does not undo expanding")
+    for _, name in ipairs(names) do
+        T.check(not controls[name .. "_cb"]:IsShown() and not controls[name .. "_text"]:IsShown(),
+            "%s is shown collapsed", name)
+    end
+    H.run_script(controls.expander_text, "OnMouseDown", "LeftButton")
+end)
+
+T.case("every checkbox sets its setting and names itself", function()
+    open_controls("keyboard")
+    for _, entry in ipairs(CHECKBOXES) do
+        local checkbox = controls[entry[1] .. "_cb"]
+        local before = keyui_settings[entry[2]]
+        checkbox:Click()
+        T.check(keyui_settings[entry[2]] == not before, "%s: a click leaves %s at %s", entry[1], entry[2],
+            tostring(keyui_settings[entry[2]]))
+        checkbox:Click()
+        T.check(keyui_settings[entry[2]] == before, "%s: a second click leaves %s at %s", entry[1], entry[2],
+            tostring(keyui_settings[entry[2]]))
+    end
+    for _, name in ipairs({ "empty_keys", "interface_keys", "highlight_buttons", "keypress_highlight",
+        "detect_modifier", "dynamic_modifier", "actionbar_mode", "alt", "ctrl", "shift" }) do
+        local checkbox = controls[name .. "_cb"]
+        GameTooltip:Hide()
+        H.run_script(checkbox, "OnEnter")
+        T.check(GameTooltip:IsShown() and type(checkbox.tooltipText) == "string" and #checkbox.tooltipText > 10,
+            "%s has no tooltip", name)
+        H.run_script(checkbox, "OnLeave")
+        T.check(not GameTooltip:IsShown(), "%s leaves its tooltip up", name)
+    end
+end)
+
+T.case("Empty Keys marks unbound keys", function()
+    open_controls("keyboard")
+    local unbound, bound = T.key("keyboard", "P"), T.key("keyboard", "1")
+    controls.empty_keys_cb:Click()
+    H.flush()
+    T.check(unbound.highlight:IsShown() and tostring(unbound.highlight:GetTexture()):find("red_bg", 1, true),
+        "the unbound key is not marked: shown %s, texture %s", tostring(unbound.highlight:IsShown()),
+        tostring(unbound.highlight:GetTexture()))
+    T.check(not tostring(bound.highlight:GetTexture()):find("red_bg", 1, true) or not bound.highlight:IsShown(),
+        "the bound key is marked as empty")
+    controls.empty_keys_cb:Click()
+    H.flush()
+    T.check(not unbound.highlight:IsShown() or not tostring(unbound.highlight:GetTexture()):find("red_bg", 1, true),
+        "the mark stays with the option off")
+end)
+
+T.case("Interface Binds shows the name of a command", function()
+    open_controls("keyboard")
+    local w = T.key("keyboard", "W")
+    T.check(not w.readable_binding:IsShown(), "the name shows with the option off")
+    controls.interface_keys_cb:Click()
+    H.flush()
+    T.check(w.readable_binding:IsShown() and (w.readable_binding:GetText() or "") ~= "",
+        "W shows no command name: shown %s, text %s", tostring(w.readable_binding:IsShown()),
+        tostring(w.readable_binding:GetText()))
+    controls.interface_keys_cb:Click()
+    H.flush()
+    T.check(not w.readable_binding:IsShown(), "the name stays with the option off")
+end)
+
+T.case("Hover Highlight presses the action bar button", function()
+    open_controls("keyboard")
+    local key = T.key("keyboard", "1")
+    local pushed = _G.ActionButton1:GetPushedTexture()
+    pushed:Hide()
+    H.run_script(key, "OnEnter")
+    T.check(not pushed:IsShown(), "the bar button is pressed with the option off")
+    H.run_script(key, "OnLeave")
+    controls.highlight_buttons_cb:Click()
+    H.run_script(key, "OnEnter")
+    T.check(pushed:IsShown(), "hovering key 1 does not press ActionButton1")
+    H.run_script(key, "OnLeave")
+    T.check(not pushed:IsShown(), "ActionButton1 stays pressed after the pointer left")
+    controls.highlight_buttons_cb:Click()
+end)
+
+T.case("Keypress Highlight listens to the keyboard only while it is on", function()
+    open_controls("keyboard")
+    local function listening()
+        return addon.keypress_frame ~= nil and addon.keypress_frame:IsShown() and addon.keypress_frame:IsKeyboardEnabled()
+    end
+    T.check(not listening(), "key presses are read with the option off")
+    controls.keypress_highlight_cb:Click()
+    T.check(listening(), "key presses are not read with the option on")
+    controls.keypress_highlight_cb:Click()
+    T.check(not listening(), "key presses are still read after switching the option off")
+
+    H.enter_combat()
+    controls.keypress_highlight_cb:Click()
+    T.check(keyui_settings.show_keypress_highlight == true and not listening(), "key presses are read in combat")
+    H.leave_combat()
+    H.flush()
+    T.check(listening(), "key presses are not read after the fight")
+    controls.keypress_highlight_cb:Click()
+end)
+
+T.case("Alt, Ctrl and Shift pick the layer the keys show", function()
+    open_controls("keyboard")
+    local key = T.key("keyboard", "1")
+    T.check(slot_of(key) == 1, "key 1 shows slot %s", tostring(slot_of(key)))
+    controls.shift_cb:Click()
+    H.flush()
+    T.check(addon.modif.SHIFT == true and addon.shift_checkbox == true and slot_of(key) == 2,
+        "Shift: key 1 shows slot %s", tostring(slot_of(key)))
+    controls.alt_cb:Click()
+    controls.ctrl_cb:Click()
+    H.flush()
+    T.check(addon.current_modifier_string == "ALT-CTRL-SHIFT-" and slot_of(key) == 3,
+        "all three: layer %s, key 1 shows slot %s", tostring(addon.current_modifier_string), tostring(slot_of(key)))
+    controls.alt_cb:Click()
+    controls.ctrl_cb:Click()
+    controls.shift_cb:Click()
+    H.flush()
+    T.check(addon.current_modifier_string == "" and slot_of(key) == 1 and not addon.shift_checkbox
+        and not addon.alt_checkbox and not addon.ctrl_checkbox,
+        "unchecked again: layer '%s', key 1 shows slot %s", tostring(addon.current_modifier_string), tostring(slot_of(key)))
+end)
+
+T.case("Detect Modifier follows the held keys", function()
+    open_controls("keyboard")
+    local key = T.key("keyboard", "1")
+    H.set_modifier("shift", true)
+    H.flush()
+    T.check(slot_of(key) == 1, "a held Shift changes the keys with the option off (slot %s)", tostring(slot_of(key)))
+    H.set_modifier("shift", false)
+    controls.detect_modifier_cb:Click()
+    H.flush()
+    H.set_modifier("shift", true)
+    H.flush()
+    T.check(slot_of(key) == 2 and controls.shift_cb:GetChecked(),
+        "a held Shift: key 1 shows slot %s, the Shift box is %s", tostring(slot_of(key)), tostring(controls.shift_cb:GetChecked()))
+    H.set_modifier("shift", false)
+    H.flush()
+    T.check(slot_of(key) == 1 and not controls.shift_cb:GetChecked(), "releasing Shift leaves slot %s", tostring(slot_of(key)))
+    controls.detect_modifier_cb:Click()
+    H.flush()
+end)
+
+T.case("the size slider and its arrows", function()
+    open_controls("keyboard")
+    local slider, frame = controls.size_slider, addon.keyboard_frame
+    T.check(slider:GetValue() == frame:GetScale() and controls.size_value_text:GetText() == "1.00",
+        "the slider reads %s (%s), the frame is at %s", tostring(slider:GetValue()), tostring(controls.size_value_text:GetText()),
+        tostring(frame:GetScale()))
+    slider:SetValue(1.237)
+    T.check(math.abs(frame:GetScale() - 1.24) < 1e-9 and controls.size_value_text:GetText() == "1.24"
+        and math.abs(slider:GetValue() - 1.24) < 1e-9, "1.237 gives scale %s, text %s", tostring(frame:GetScale()),
+        tostring(controls.size_value_text:GetText()))
+    controls.forward_button:Click()
+    T.check(math.abs(frame:GetScale() - 1.29) < 1e-9, "the right arrow gives %s", tostring(frame:GetScale()))
+    controls.back_button:Click()
+    controls.back_button:Click()
+    T.check(math.abs(frame:GetScale() - 1.19) < 1e-9, "the left arrow twice gives %s", tostring(frame:GetScale()))
+    for _ = 1, 30 do controls.forward_button:Click() end
+    T.check(frame:GetScale() == 1.5 and controls.size_value_text:GetText() == "1.50", "the upper end is %s", tostring(frame:GetScale()))
+    for _ = 1, 40 do controls.back_button:Click() end
+    T.check(frame:GetScale() == 0.5 and controls.size_value_text:GetText() == "0.50", "the lower end is %s", tostring(frame:GetScale()))
+    T.check(addon.mouse_image:GetScale() == 1 and addon.controller_frame:GetScale() == 1, "another device changed size")
+
+    -- In combat the device frames cannot be scaled: the slider goes back, the player is told.
+    H.enter_combat()
+    local mark = #H.printed
+    slider:SetValue(1.0)
+    T.check(frame:GetScale() == 0.5 and slider:GetValue() == 0.5, "in combat the frame is at %s, the slider at %s",
+        tostring(frame:GetScale()), tostring(slider:GetValue()))
+    T.check(#H.printed > mark, "nothing says why the slider went back")
+    H.leave_combat()
+    H.flush()
+    slider:SetValue(1.0)
+    T.check(frame:GetScale() == 1, "after the fight the slider gives %s", tostring(frame:GetScale()))
+end)
+
+T.case("the tabs", function()
+    open_controls("keyboard")
+    addon.mouse_image:SetScale(0.8)
+    addon.controller_frame:SetScale(1.3)
+    local tabs = { keyboard = controls.keyboard_button, mouse = controls.mouse_button, controller = controls.controller_button }
+    local scales = { keyboard = 1, mouse = 0.8, controller = 1.3 }
+    for _, device in ipairs({ "mouse", "controller", "keyboard" }) do
+        T.check(tabs[device]:IsShown(), "no %s tab", device)
+        tabs[device]:Click()
+        T.check(addon.active_control_tab == device, "the %s tab leaves the tab at %s", device, tostring(addon.active_control_tab))
+        T.check(math.abs(controls.size_slider:GetValue() - scales[device]) < 1e-9, "%s tab: the slider reads %s", device,
+            tostring(controls.size_slider:GetValue()))
+        -- A layout menu is built when its tab is first shown.
+        for other in pairs(tabs) do
+            local selector = addon[other .. "_selector"]
+            local shown = selector ~= nil and selector:IsShown()
+            T.check(shown == (other == device), "%s tab: the %s layout menu is %s", device, other,
+                selector and tostring(shown) or "missing")
+        end
+        T.check(addon.keyboard_frame:GetScale() == 1 and addon.mouse_image:GetScale() == 0.8
+            and addon.controller_frame:GetScale() == 1.3, "%s tab: switching tabs changed a size", device)
+    end
+    addon.mouse_image:SetScale(1)
+    addon.controller_frame:SetScale(1)
+
+    -- A device that is closed has no tab.
+    controls:Hide()
+    addon.mouse_image.close_button:Click()
+    H.flush()
+    open_controls("keyboard")
+    T.check(not controls.mouse_button:IsShown() and controls.keyboard_button:IsShown() and controls.controller_button:IsShown(),
+        "tabs with the mouse closed: keyboard %s, mouse %s, controller %s", tostring(controls.keyboard_button:IsShown()),
+        tostring(controls.mouse_button:IsShown()), tostring(controls.controller_button:IsShown()))
+    controls:Hide()
+    addon:SetDeviceShown("mouse", true)
+    H.flush()
+end)
+
+T.case("the window is moved, kept in place when locked, and closed", function()
+    open_controls("keyboard")
+    local left, _, _, top = H.rect(controls)
+    H.run_script(controls, "OnMouseDown", "LeftButton")
+    T.check(H.move(controls, 25, -40), "the window is not dragged")
+    H.run_script(controls, "OnMouseUp", "LeftButton")
+    local new_left, _, _, new_top = H.rect(controls)
+    T.check(new_left == left + 25 and new_top == top - 40, "the window is at %s, %s", tostring(new_left), tostring(new_top))
+    keyui_settings.position_locked = true
+    H.run_script(controls, "OnMouseDown", "LeftButton")
+    T.check(not H.move(controls, 10, 10), "the window moves with the position locked")
+    H.run_script(controls, "OnMouseUp", "LeftButton")
+    keyui_settings.position_locked = false
+    controls.close_button:Click()
+    T.check(not controls:IsShown(), "the cross does not close the window")
+end)
+
+T.case("the name dialog of the layout editor", function()
+    open_controls("mouse")
+    controls.edit_layout_button:Click()
+    T.check(not controls:IsShown() and addon.edit_layout_dialog:IsShown() and addon.mouse_locked == false,
+        "Edit Layout: window %s, dialog %s, locked %s", tostring(controls:IsShown()),
+        tostring(addon.edit_layout_dialog:IsShown()), tostring(addon.mouse_locked))
+    addon.edit_layout_dialog.save_button:Click()
+    local dialog = addon.name_input_dialog
+    T.check(dialog:IsShown() and dialog.input_box:GetText() == ""
+        and dialog.instruction:GetText() == "Enter a name to save the Mouse layout.",
+        "the name dialog reads '%s'", tostring(dialog.instruction:GetText()))
+
+    -- Cancel goes back to the edit, not out of it.
+    dialog.cancel_button:Click()
+    T.check(not dialog:IsShown() and addon.edit_layout_dialog:IsShown() and addon.mouse_locked == false,
+        "Cancel: name dialog %s, edit dialog %s, locked %s", tostring(dialog:IsShown()),
+        tostring(addon.edit_layout_dialog:IsShown()), tostring(addon.mouse_locked))
+
+    -- No name: nothing is saved and the dialog stays.
+    addon.edit_layout_dialog.save_button:Click()
+    local mark = #H.printed
+    dialog.save_button:Click()
+    T.check(dialog:IsShown() and next(keyui_settings.layout_edited_mouse) == nil and #H.printed > mark,
+        "an empty name: dialog %s, saved %s", tostring(dialog:IsShown()), tostring(next(keyui_settings.layout_edited_mouse)))
+
+    dialog.input_box:SetText("Named")
+    dialog.save_button:Click()
+    H.flush()
+    T.check(not dialog:IsShown() and keyui_settings.layout_edited_mouse.Named ~= nil and controls:IsShown()
+        and addon.mouse_locked ~= false and next(keyui_settings.layout_current_mouse) == "Named",
+        "saved: dialog %s, layout %s, window %s, locked %s", tostring(dialog:IsShown()),
+        tostring(keyui_settings.layout_edited_mouse.Named ~= nil), tostring(controls:IsShown()), tostring(addon.mouse_locked))
+
+    -- The dialogs can be moved like the window.
+    controls.edit_layout_button:Click()
+    for _, frame in ipairs({ addon.edit_layout_dialog }) do
+        local left = H.rect(frame)
+        H.run_script(frame, "OnMouseDown", "LeftButton")
+        T.check(H.move(frame, 30, 0) and H.rect(frame) == left + 30, "the edit dialog is not dragged")
+        H.run_script(frame, "OnMouseUp", "LeftButton")
+    end
+    addon.edit_layout_dialog.cancel_button:Click()
+    T.check(not addon.edit_layout_dialog:IsShown() and addon.mouse_locked ~= false and addon:GetEditedDevice() == nil,
+        "Cancel leaves the edit on %s", tostring(addon:GetEditedDevice()))
+end)
