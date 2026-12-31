@@ -5,6 +5,7 @@ local _, addon = ...
 -- Frames/ActionButton.lua.
 
 local API_COMPAT = addon.api_compat
+local is_running_cooldown = addon.internal.is_running_cooldown
 
 -- ============================================================================
 -- Cooldown Overlay System
@@ -31,9 +32,7 @@ function addon:GetButtonCooldownData(button)
         -- In Retail combat these may be "secret" values, which raise on comparison and are
         -- rejected by SetCooldown. Report "no data" so callers clear instead of erroring;
         -- such buttons are served by GetButtonCooldownDurationObject anyway.
-        local ok, has_main = pcall(function()
-            return start and start > 0 and duration and duration > 0
-        end)
+        local ok, has_main = pcall(is_running_cooldown, start, duration)
         if not ok then
             return nil, nil, nil
         end
@@ -194,9 +193,7 @@ function addon:UpdateButtonCooldown(button)
     local start, duration, modRate = addon:GetButtonCooldownData(button)
     -- Secret timings raise on comparison rather than returning false. Either way there is
     -- nothing safe to draw, and SetCooldown rejects them outright from tainted execution.
-    local ok, has_cooldown = pcall(function()
-        return start and start > 0 and duration and duration > 0
-    end)
+    local ok, has_cooldown = pcall(is_running_cooldown, start, duration)
     if not (ok and has_cooldown) then
         cd:Clear()
         return

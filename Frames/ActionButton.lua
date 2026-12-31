@@ -9,6 +9,20 @@ local IsAttackAction = (C_ActionBar and C_ActionBar.IsAttackAction) or IsAttackA
 local IsCurrentAction = (C_ActionBar and C_ActionBar.IsCurrentAction) or IsCurrentAction
 local IsAutoRepeatAction = (C_ActionBar and C_ActionBar.IsAutoRepeatAction) or IsAutoRepeatAction
 
+-- Whether a cooldown with this start and duration is running. Called through pcall: on
+-- Retail and Forever the two may be secret during a fight, and comparing a secret raises.
+-- A function of its own rather than a closure at each call, which was made anew for every
+-- key on every update.
+local function is_running_cooldown(start, duration)
+    return start and start > 0 and duration and duration > 0
+end
+
+-- The same for a charge that is coming back.
+local function is_recharging(charges, maxCharges, start, duration)
+    return maxCharges and maxCharges > 1 and charges and charges < maxCharges
+        and start and start > 0 and duration and duration > 0
+end
+
 -- ============================================================================
 -- ActionButton.lua – Shared factory functions for KeyUI secure action buttons
 -- ============================================================================
@@ -448,10 +462,7 @@ function addon:UpdateButtonChargeCooldown(button)
     end
 
     -- Secret values raise on comparison; treat that as nothing to draw.
-    local ok, recovering = pcall(function()
-        return maxCharges and maxCharges > 1 and charges and charges < maxCharges
-            and chargeStart and chargeStart > 0 and chargeDuration and chargeDuration > 0
-    end)
+    local ok, recovering = pcall(is_recharging, charges, maxCharges, chargeStart, chargeDuration)
 
     if ok and recovering then
         cd:SetCooldown(chargeStart, chargeDuration, chargeModRate or 1.0)
@@ -510,9 +521,7 @@ function addon:UpdateButtonLoCCooldown(button)
     end
 
     -- Secret values raise on comparison; treat that as nothing to draw.
-    local ok, active = pcall(function()
-        return locStart and locStart > 0 and locDuration and locDuration > 0
-    end)
+    local ok, active = pcall(is_running_cooldown, locStart, locDuration)
 
     if ok and active then
         cd:SetCooldown(locStart, locDuration)
@@ -1181,3 +1190,6 @@ function addon:CreateKeyButton(device, index)
 
     return button
 end
+
+-- For Core/Overlays.lua.
+addon.internal.is_running_cooldown = is_running_cooldown
