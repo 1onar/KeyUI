@@ -34,7 +34,7 @@ for _, entry in ipairs(DEVICES) do
             local layout = layouts[name]
             local ok, err = addon:ValidateLayoutData(device, layout)
             T.check(ok, "%s is not a valid layout: %s", name, tostring(err))
-            addon["select_" .. device .. "_layout"](addon, name)
+            addon:SelectLayout(device, name)
             H.flush()
             T.check(next(keyui_settings["layout_current_" .. device]) == name, "%s is not the layout in use", name)
             T.check(shown_keys(device) == #layout, "%s: %d keys on screen, the layout has %d", name,
@@ -171,7 +171,7 @@ for _, entry in ipairs(DEVICES) do
         T.check(H.last_popup == "KEYUI_IMPORT_LAYOUT", "Import Layout shows %s", tostring(H.last_popup))
         H.popup_key("ESCAPE")
         edited.Mine = nil
-        addon["select_" .. device .. "_layout"](addon, source_name)
+        addon:SelectLayout(device, source_name)
         addon.controls_frame:Hide()
     end)
 end

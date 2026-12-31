@@ -31,6 +31,7 @@ Frames\Controls.lua
 Core.lua
 Core\Combat.lua
 Core\FrameChrome.lua
+Core\DeviceLayout.lua
 Core\Profile.lua
 Core\Bindings.lua
 Core\Overlays.lua

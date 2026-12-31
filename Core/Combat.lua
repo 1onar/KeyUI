@@ -93,8 +93,7 @@ local RESUME_DELAY = 1.5
 -- in edit mode, or edited and waiting for its name. Nil when no edit is going on.
 function addon:GetEditedDevice()
     for _, device in ipairs(addon.DEVICE_ORDER) do
-        local info = addon.DEVICES[device]
-        if addon[info.locked] == false or addon[info.edited] == true then
+        if addon:IsEditingLayout(device) then
             return device
         end
     end
@@ -266,14 +265,10 @@ end
 
 -- Discards the layout edit of whichever device has one, as closing KeyUI does.
 function addon:DiscardLayoutEdits()
-    if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
-        addon:discard_keyboard_changes()
-    end
-    if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-        addon:discard_mouse_changes()
-    end
-    if addon.controller_locked == false or addon.keys_controller_edited == true then
-        addon:discard_controller_changes()
+    for _, device in ipairs(addon.DEVICE_ORDER) do
+        if addon:IsEditingLayout(device) then
+            addon:DiscardLayoutChanges(device)
+        end
     end
 end
 

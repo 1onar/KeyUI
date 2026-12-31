@@ -584,6 +584,26 @@ local function layouts_equal(a, b)
     return true
 end
 
+-- Remembers where a device frame sits and how large it is drawn, for PlaceDeviceFrame.
+function addon:SaveDevicePosition(device)
+    local info = addon.DEVICES[device]
+    local frame = addon[info.frame]
+    if not frame then
+        return
+    end
+
+    local x, y = frame:GetCenter()
+    if not x or not y then
+        return
+    end
+
+    local saved = keyui_settings[info.position] or {}
+    keyui_settings[info.position] = saved
+    saved.x = x
+    saved.y = y
+    saved.scale = frame:GetScale()
+end
+
 -- Whether a device has a key on screen that save_*_layout would save (they save the
 -- visible keys). False, with a line in chat, when it has none: the device frame is closed,
 -- or every key was removed. Saving then wrote a layout without keys and made it current.

@@ -434,9 +434,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
     end
 
     if event == "PLAYER_LOGOUT" then
-        addon:save_keyboard_position()
-        addon:save_mouse_position()
-        addon:save_controller_position()
+        for _, device in ipairs(addon.DEVICE_ORDER) do
+            addon:SaveDevicePosition(device)
+        end
         return
     end
 

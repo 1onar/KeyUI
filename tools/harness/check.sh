@@ -17,7 +17,8 @@
 # code would fail them, and a step that errors halfway leaves its state behind for the
 # steps after it. check covers the new steps. KEYUI_DIFF_HARNESS=head runs both trees
 # through the working tree's harness instead (the old behaviour), for a change that needs
-# a stand-in only the new harness has.
+# a stand-in only the new harness has. An old session calls functions by the names they
+# had then; old_names.lua keeps those alive for that run and is no part of the addon.
 #
 # check runs, per flavor, the session (run.lua) and then every scenario in
 # tools/harness/scenarios/, each on a fresh copy of the addon (scenario.lua). Before that it
@@ -117,9 +118,24 @@ case "${1:-check}" in
             runner="$HARNESS/run.lua"
             harness_name="working tree"
         fi
+        head="$ROOT"
+        if [[ "$runner" != "$HARNESS/run.lua" ]]; then
+            # The working tree as the old session needs it: the files of the addon, with
+            # the old function names loaded last.
+            head="$work/head"
+            mkdir -p "$head"
+            git -C "$ROOT" ls-files --cached --others --exclude-standard -- '*.lua' '*.toc' '*.xml' \
+                ':!API' ':!Media' ':!tools' | while IFS= read -r file; do
+                    [[ -e "$ROOT/$file" ]] || continue
+                    mkdir -p "$head/$(dirname "$file")"
+                    cp "$ROOT/$file" "$head/$file"
+                done
+            cp "$HARNESS/old_names.lua" "$head/old_names.lua"
+            printf '\nold_names.lua\n' >> "$head/KeyUI.toc"
+        fi
         flavor=${KEYUI_FLAVOR:-forever}
         KEYUI_FLAVOR=$flavor "$LUA" "$runner" "$work/base" dump > "$work/base.txt" 2>"$work/base.err" || true
-        KEYUI_FLAVOR=$flavor "$LUA" "$runner" "$ROOT" dump > "$work/head.txt" 2>"$work/head.err" || true
+        KEYUI_FLAVOR=$flavor "$LUA" "$runner" "$head" dump > "$work/head.txt" 2>"$work/head.err" || true
         echo "harness: $harness_name, flavor: $flavor"
         echo "base $ref: $(tail -n1 "$work/base.err")"
         echo "head:     $(tail -n1 "$work/head.err")"

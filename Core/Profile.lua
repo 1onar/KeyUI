@@ -416,16 +416,7 @@ function addon:CopyLayout(layout_type, source_name, new_name)
     end
 
     container[new_name] = deep_copy(source)
-
-    local current_container = settings_table(meta.layout_current)
-    wipe(current_container)
-    current_container[new_name] = container[new_name]
-    if layout_type == "controller" then
-        addon:SyncControllerSystem()
-    end
-
-    local keybind = settings_table(meta.keybind)
-    keybind.currentboard = new_name
+    addon:SetCurrentLayout(layout_type, new_name, container[new_name])
 
     local selector_field = meta.selector
     if selector_field and addon[selector_field] then
@@ -649,16 +640,7 @@ function addon:ImportLayoutString(layout_type, serialized)
 
     local unique_name = ensure_unique_layout_name(container, base_name, layout_type)
     container[unique_name] = deep_copy(payload.layout)
-
-    local current_container = settings_table(meta.layout_current)
-    wipe(current_container)
-    current_container[unique_name] = container[unique_name]
-    if layout_type == "controller" then
-        addon:SyncControllerSystem()
-    end
-
-    local keybind = settings_table(meta.keybind)
-    keybind.currentboard = unique_name
+    addon:SetCurrentLayout(layout_type, unique_name, container[unique_name])
 
     local selector_field = meta.selector
     if selector_field and addon[selector_field] then

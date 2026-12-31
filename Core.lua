@@ -5,6 +5,7 @@ local _, addon = ...
 -- used to be this file is in Core/, loaded in this order (KeyUI.toc):
 --   Combat        combat deferral, frame drags, hiding for a fight
 --   FrameChrome   click-through, backgrounds, ESC, frame buttons, arrow menu, modes
+--   DeviceLayout  the layout a device shows: set, select, discard an edit
 --   Profile       serialising, profile and layout import/export, reset, popups
 --   Bindings      patterns, action slots, pet bar, forms, bar addons, Clique
 --   Overlays      cooldown, usable tint, count, range, Assisted Combat mark
@@ -373,33 +374,11 @@ function addon:load()
         addon:set_open(true)
         addon:show_frames()
 
-        if keyui_settings.show_keyboard == true then
-
-            -- Generate keyboard layout directly if the dropdown has not been created yet
-            local active_keyboard_board = next(keyui_settings.layout_current_keyboard)
-
-            if not addon.keyboard_selector then
-                addon:generate_keyboard_layout(active_keyboard_board)
-            end
-        end
-
-        if keyui_settings.show_mouse == true then
-
-            -- Generate mouse layout directly if the dropdown has not been created yet
-            local active_mouse_board = next(keyui_settings.layout_current_mouse)
-
-            if not addon.mouse_selector then
-                addon:generate_mouse_layout(active_mouse_board)
-            end
-        end
-
-        if keyui_settings.show_controller == true then
-
-            -- Generate controller layout directly if the dropdown has not been created yet
-            local active_controller_board = next(keyui_settings.layout_current_controller)
-
-            if not addon.controller_selector then
-                addon:generate_controller_layout(active_controller_board)
+        -- The layout of each device by its name, while its layout menu has not been built
+        for _, device in ipairs(addon.DEVICE_ORDER) do
+            local info = addon.DEVICES[device]
+            if keyui_settings[info.show] == true and not addon[info.selector] then
+                addon:UseLayoutByName(device, (next(keyui_settings[info.layout_current])))
             end
         end
 
@@ -511,10 +490,10 @@ function addon:show_frames(devices)
         return
     end
 
-    local keyboard_frame = addon:get_keyboard_frame()
-    local mouse_image = addon:get_mouse_image()
+    local keyboard_frame = addon:GetDeviceFrame("keyboard")
+    local mouse_image = addon:GetDeviceFrame("mouse")
     local mouse_frame = addon:get_mouse_frame()
-    local controller_frame = addon:get_controller_frame()
+    local controller_frame = addon:GetDeviceFrame("controller")
     local controller_image = addon:get_controller_image()
 
     devices = devices or {
@@ -588,13 +567,13 @@ function addon:ApplyDeviceShown(device)
         addon:show_frames({ [device] = true })
         -- As addon:load does: the layout by name while no layout menu has been built.
         if not addon[info.selector] then
-            addon["generate_" .. device .. "_layout"](addon, (next(keyui_settings[info.layout_current])))
+            addon:UseLayoutByName(device, (next(keyui_settings[info.layout_current])))
         end
         addon:refresh_layouts()
         addon:ReleaseKeyCapture()
     else
         -- As the device's Close tab does.
-        addon["discard_" .. device .. "_changes"](addon)
+        addon:DiscardLayoutChanges(device)
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
@@ -688,46 +667,25 @@ local function hidden_with_parent_only(frame)
     return frame:IsShown()
 end
 
--- Function to get or create the keyboard frame
-function addon:get_keyboard_frame()
-    -- Check if the keyboard_frame already exists
-    if not addon.keyboard_frame then
-        -- Create the keyboard frame and assign it to the addon table
-        addon.keyboard_frame = addon:create_keyboard_frame()
+-- The frame of a device (the keyboard frame, the mouse image, the controller frame), built
+-- on first use.
+function addon:GetDeviceFrame(device)
+    local info = addon.DEVICES[device]
+    if not addon[info.frame] then
+        addon[info.frame] = addon[info.create_frame](addon)
 
-        addon.keyboard_frame:HookScript("OnHide", function(frame)
+        addon[info.frame]:HookScript("OnHide", function(frame)
             if hidden_with_parent_only(frame) then return end
-            addon:save_keyboard_position()
-            addon.is_keyboard_visible = false
+            addon:SaveDevicePosition(device)
+            addon[info.visible] = false
             on_frame_hide()
         end)
 
-        addon.keyboard_frame:HookScript("OnShow", function()
-            addon.is_keyboard_visible = true
+        addon[info.frame]:HookScript("OnShow", function()
+            addon[info.visible] = true
         end)
     end
-    return addon.keyboard_frame
-end
-
--- Function to get or create the mouse image frame
-function addon:get_mouse_image()
-    -- Check if the mouse_image already exists
-    if not addon.mouse_image then
-        -- Create the mouse image and assign it to the addon table
-        addon.mouse_image = addon:create_mouse_image()
-
-        addon.mouse_image:HookScript("OnHide", function(frame)
-            if hidden_with_parent_only(frame) then return end
-            addon:save_mouse_position()
-            addon.is_mouse_visible = false
-            on_frame_hide()
-        end)
-
-        addon.mouse_image:HookScript("OnShow", function()
-            addon.is_mouse_visible = true
-        end)
-    end
-    return addon.mouse_image
+    return addon[info.frame]
 end
 
 -- Function to get or create the mouse frame
@@ -736,27 +694,6 @@ function addon:get_mouse_frame()
         addon.mouse_frame = addon:create_mouse_frame()
     end
     return addon.mouse_frame
-end
-
--- Function to get or create the controller frame
-function addon:get_controller_frame()
-    -- Check if the controller_frame already exists
-    if not addon.controller_frame then
-        -- Create the controller frame and assign it to the addon table
-        addon.controller_frame = addon:create_controller_frame()
-
-        addon.controller_frame:HookScript("OnHide", function(frame)
-            if hidden_with_parent_only(frame) then return end
-            addon:save_controller_position()
-            addon.is_controller_visible = false
-            on_frame_hide()
-        end)
-
-        addon.controller_frame:HookScript("OnShow", function()
-            addon.is_controller_visible = true
-        end)
-    end
-    return addon.controller_frame
 end
 
 -- Function to get or create the controller image

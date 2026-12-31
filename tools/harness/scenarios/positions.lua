@@ -50,7 +50,7 @@ for _, device in ipairs(DEVICES) do
         local layouts = addon["default_" .. device .. "_layouts"]
         for _, name in ipairs(sorted_names(layouts)) do
             local source = layouts[name]
-            addon["select_" .. device .. "_layout"](addon, name)
+            addon:SelectLayout(device, name)
             H.flush()
             begin_edit(device)
             local saved = save_as(device, "Unchanged")
@@ -82,7 +82,7 @@ for _, device in ipairs(DEVICES) do
         T.case(("%s: a dragged key at scale %s"):format(device, scale), function()
             local layouts = addon["default_" .. device .. "_layouts"]
             local name = sorted_names(layouts)[1]
-            addon["select_" .. device .. "_layout"](addon, name)
+            addon:SelectLayout(device, name)
             H.flush()
             addon[FRAMES[device]]:SetScale(scale)
             begin_edit(device)
@@ -108,7 +108,7 @@ for _, device in ipairs(DEVICES) do
             keyui_settings["layout_edited_" .. device].Before = nil
             keyui_settings["layout_edited_" .. device].After = nil
             addon[FRAMES[device]]:SetScale(1)
-            addon["select_" .. device .. "_layout"](addon, name)
+            addon:SelectLayout(device, name)
             H.flush()
         end)
     end
@@ -120,7 +120,7 @@ T.case("keyboard: a layout without its top row is moved up", function()
     local layouts = addon.default_keyboard_layouts
     local name = layouts["QWERTZ_100%"] and "QWERTZ_100%" or sorted_names(layouts)[1]
     local source = layouts[name]
-    addon:select_keyboard_layout(name)
+    addon:SelectLayout("keyboard", name)
     H.flush()
     begin_edit("keyboard")
     local top, removed = nil, 0
@@ -154,7 +154,7 @@ T.case("keyboard: a layout without its top row is moved up", function()
             tostring(saved[i][3]), tostring(kept[i][1]), tostring(kept[i][2]), tostring(kept[i][3] + shift))
     end
     keyui_settings.layout_edited_keyboard["No Top Row"] = nil
-    addon:select_keyboard_layout(name)
+    addon:SelectLayout("keyboard", name)
     H.flush()
 end)
 

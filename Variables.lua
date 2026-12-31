@@ -146,6 +146,7 @@ addon.internal = {}
 --   keys, frame, ...      fields of the addon table: the key buttons on screen, the frame
 --                         that is shown and hidden, the edit state, the layout dropdown,
 --                         the built-in layouts
+--   create_frame          method of the addon that builds the frame
 --   show, layout_*, ...   keys of keyui_settings
 --   default_x             where the frame sits until it is moved, from the screen centre
 addon.DEVICE_ORDER = { "keyboard", "mouse", "controller" }
@@ -158,6 +159,7 @@ addon.DEVICES = {
         show = "show_keyboard", layout_current = "layout_current_keyboard",
         layout_edited = "layout_edited_keyboard", keybind = "key_bind_settings_keyboard",
         position = "keyboard_position", default_x = -300,
+        create_frame = "create_keyboard_frame",
     },
     mouse = {
         name = "mouse", label = "Mouse",
@@ -167,6 +169,7 @@ addon.DEVICES = {
         show = "show_mouse", layout_current = "layout_current_mouse",
         layout_edited = "layout_edited_mouse", keybind = "key_bind_settings_mouse",
         position = "mouse_position", default_x = 450,
+        create_frame = "create_mouse_image",
     },
     controller = {
         name = "controller", label = "Controller",
@@ -176,6 +179,7 @@ addon.DEVICES = {
         show = "show_controller", layout_current = "layout_current_controller",
         layout_edited = "layout_edited_controller", keybind = "key_bind_settings_controller",
         position = "controller_position", default_x = 0,
+        create_frame = "create_controller_frame",
     },
 }
 

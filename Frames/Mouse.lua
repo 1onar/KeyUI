@@ -2,23 +2,6 @@ local _, addon = ...
 
 -- Use centralized version detection from VersionCompat.lua
 
--- Save the position and scale of the mouse holder
-function addon:save_mouse_position()
-    if not addon.mouse_image then
-        return
-    end
-
-    local x, y = addon.mouse_image:GetCenter()
-    if not x or not y then
-        return
-    end
-
-    keyui_settings.mouse_position = keyui_settings.mouse_position or {}
-    keyui_settings.mouse_position.x = x
-    keyui_settings.mouse_position.y = y
-    keyui_settings.mouse_position.scale = addon.mouse_image:GetScale()
-end
-
 function addon:create_mouse_image()
     local mouse_image = CreateFrame("Frame", "keyui_mouse_image", UIParent)
     addon.mouse_image = mouse_image
@@ -57,7 +40,7 @@ function addon:create_mouse_image()
     mouse_image.close_button = addon:CreateExitButton(mouse_image)
     mouse_image.close_button:SetPoint("TOPRIGHT", mouse_image, "TOPRIGHT", 0, 0)
     mouse_image.close_button:SetScript("OnClick", function(s)
-        addon:discard_mouse_changes()
+        addon:DiscardLayoutChanges("mouse")
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
@@ -73,7 +56,7 @@ function addon:create_mouse_image()
 
 
     -- Closing (discarding edits) and showing are handled by the hooks in
-    -- addon:get_mouse_image and on_frame_hide (Core.lua).
+    -- addon:GetDeviceFrame and on_frame_hide (Core.lua).
 
     -- Create arrow-up button for toggle menu (left of close button)
     mouse_image.menu_button = addon:CreateArrowUpButton(mouse_image)
@@ -169,40 +152,6 @@ function addon:save_mouse_layout(layout_name, force)
         addon.mouse_selector:SetDefaultText(name)
     end
     return true
-end
-
--- Discards any changes made to the mouse layout and resets the Control UI state
-function addon:discard_mouse_changes()
-    -- Nothing moved while the device stayed locked and unedited, so the keys on screen
-    -- already match the saved layout. Rebuilding them anyway made every close button run
-    -- a full refresh_layouts right before hiding the frame.
-    local needs_rebuild = addon.mouse_locked == false or addon.keys_mouse_edited == true
-
-    if addon.keys_mouse_edited == true then
-        -- Print message to the player
-        print("KeyUI: Changes discarded.")
-    end
-
-    -- Remove mouse locked flag
-    addon.mouse_locked = true
-    -- The key still under the pointer gets no OnLeave; stop it taking key input now.
-    addon:ReleaseKeyCapture()
-
-    -- Remove mouse edited flag
-    addon.keys_mouse_edited = false
-    if addon.mouse_image.edit_frame then
-        addon.mouse_image.edit_frame:Hide()
-    end
-
-    -- With the edit gone the question about it has nothing left to ask.
-    if not addon:GetEditedDevice() then
-        addon:HideEditResumePrompt()
-    end
-    addon:HideLayoutEditDialogs()
-
-    if needs_rebuild then
-        addon:refresh_layouts()
-    end
 end
 
 function addon:generate_mouse_key_frames()
@@ -416,29 +365,4 @@ function addon:create_mouse_buttons(index)
     end)
 
     return mouse_button
-end
-
-function addon:generate_mouse_layout(layout_name)
-    -- Validate layout_name
-    if not layout_name or layout_name == "" then
-        return
-    end
-
-    -- Discard Mouse Editor Changes
-    if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-        addon:discard_mouse_changes()
-    end
-
-    -- Check whether the layout exists
-    local layout = addon:ResolveLayoutByName(addon.default_mouse_layouts,
-        keyui_settings.layout_edited_mouse, keyui_settings.layout_current_mouse, layout_name)
-    if not layout then
-        print("Error: Mouse layout " .. layout_name .. " not found.")
-        return
-    end
-
-    -- Update settings
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[layout_name] = layout
-    keyui_settings.key_bind_settings_mouse.currentboard = layout_name
 end

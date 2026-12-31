@@ -1183,12 +1183,8 @@ function addon:create_edit_layout_dialog()
         dialog_frame:Hide()
 
         -- Call the discard changes function
-        if addon.active_control_tab == "keyboard" then
-            addon:discard_keyboard_changes()
-        elseif addon.active_control_tab == "mouse" then
-            addon:discard_mouse_changes()
-        elseif addon.active_control_tab == "controller" then
-            addon:discard_controller_changes()
+        if addon.DEVICES[addon.active_control_tab] then
+            addon:DiscardLayoutChanges(addon.active_control_tab)
         end
 
         if addon.controls_frame then
@@ -1530,7 +1526,7 @@ local function delete_custom_layout(device, name)
         return
     end
 
-    addon["discard_" .. device .. "_changes"](addon)
+    addon:DiscardLayoutChanges(device)
 
     -- Remove the selected layout
     edited_table[name] = nil
@@ -1785,7 +1781,7 @@ function addon:keyboard_layout_selector()
                     for _, layout in ipairs(value) do
                         local display_name = get_display_name(layout)
                         submenu:CreateButton(display_name, function()
-                            addon:select_keyboard_layout(layout)
+                            addon:SelectLayout("keyboard", layout)
                             keyboard_selector:SetDefaultText(display_name)
                         end)
                     end
@@ -1797,7 +1793,7 @@ function addon:keyboard_layout_selector()
                 -- Single string -> create button directly
                 local display_name = get_display_name(value)
                 parentButton:CreateButton(display_name, function()
-                    addon:select_keyboard_layout(value)
+                    addon:SelectLayout("keyboard", value)
                     keyboard_selector:SetDefaultText(display_name)
                 end)
             end
@@ -1846,7 +1842,7 @@ function addon:keyboard_layout_selector()
                 local display_name = get_display_name(layout_name)
 
                 local layoutButton = rootDescription:CreateButton(display_name, function()
-                    addon:select_custom_keyboard_layout(layout_name, layout_data)
+                    addon:SelectLayout("keyboard", layout_name, layout_data)
                     keyboard_selector:SetDefaultText(display_name)
                 end)
 
@@ -1892,29 +1888,6 @@ function addon:keyboard_layout_selector()
     keyboard_selector:SetupMenu(keyboard_layout_selector_initialize)
 
     return keyboard_selector
-end
-
-function addon:select_keyboard_layout(layout)
-    -- Discard Keyboard Editor Changes
-    if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
-        addon:discard_keyboard_changes()
-    end
-
-    keyui_settings.key_bind_settings_keyboard.currentboard = layout
-    wipe(keyui_settings.layout_current_keyboard)
-    keyui_settings.layout_current_keyboard[layout] = addon.default_keyboard_layouts[layout]
-    addon:refresh_layouts()
-end
-
-function addon:select_custom_keyboard_layout(name, layout)
-    if not addon.keyboard_locked or addon.keys_keyboard_edited then
-        addon:discard_keyboard_changes()
-    end
-    -- Same bookkeeping as the default-layout selector; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_keyboard.currentboard = name
-    wipe(keyui_settings.layout_current_keyboard)
-    keyui_settings.layout_current_keyboard[name] = layout
-    addon:refresh_layouts()
 end
 
 function addon:mouse_layout_selector()
@@ -1963,7 +1936,7 @@ function addon:mouse_layout_selector()
         for _, layout in ipairs(category_order) do
             local display_name = get_display_name(layout)  -- Get user-friendly name
             rootDescription:CreateButton(display_name, function()
-                addon:select_mouse_layout(layout)  -- Select the layout
+                addon:SelectLayout("mouse", layout)  -- Select the layout
                 mouse_selector:SetDefaultText(display_name)
             end)
         end
@@ -1982,7 +1955,7 @@ function addon:mouse_layout_selector()
                 local display_name = get_display_name(layout_name)
 
                 local layoutButton = rootDescription:CreateButton(display_name, function()
-                    addon:select_custom_mouse_layout(layout_name, layout_data)
+                    addon:SelectLayout("mouse", layout_name, layout_data)
                     mouse_selector:SetDefaultText(display_name)
                 end)
 
@@ -2030,29 +2003,6 @@ function addon:mouse_layout_selector()
     return mouse_selector
 end
 
-function addon:select_mouse_layout(layout)
-    -- Discard mouse Editor Changes
-    if addon.mouse_locked == false or addon.keys_mouse_edited == true then
-        addon:discard_mouse_changes()
-    end
-
-    keyui_settings.key_bind_settings_mouse.currentboard = layout
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[layout] = addon.default_mouse_layouts[layout]
-    addon:refresh_layouts()
-end
-
-function addon:select_custom_mouse_layout(name, layout)
-    if not addon.mouse_locked or addon.keys_mouse_edited then
-        addon:discard_mouse_changes()
-    end
-    -- Same bookkeeping as the default-layout selector; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_mouse.currentboard = name
-    wipe(keyui_settings.layout_current_mouse)
-    keyui_settings.layout_current_mouse[name] = layout
-    addon:refresh_layouts()
-end
-
 function addon:controller_layout_selector()
     -- Create the dropdown button frame
     local controller_selector = CreateFrame("DropdownButton", nil, addon.controls_frame, "WowStyle1DropdownTemplate")
@@ -2095,7 +2045,7 @@ function addon:controller_layout_selector()
         for _, layout in ipairs(category_order) do
             local display_name = get_display_name(layout)  -- Get user-friendly name
             rootDescription:CreateButton(display_name, function()
-                addon:select_controller_layout(layout)  -- Select the layout
+                addon:SelectLayout("controller", layout)  -- Select the layout
                 controller_selector:SetDefaultText(display_name)
             end)
         end
@@ -2115,7 +2065,7 @@ function addon:controller_layout_selector()
                     local display_name = get_display_name(layout_name)
 
                     local layoutButton = rootDescription:CreateButton(display_name, function()
-                        addon:select_custom_controller_layout(layout_name, layout_data)
+                        addon:SelectLayout("controller", layout_name, layout_data)
                         controller_selector:SetDefaultText(display_name)
                     end)
 
@@ -2164,28 +2114,3 @@ function addon:controller_layout_selector()
     return controller_selector
 end
 
-function addon:select_controller_layout(layout)
-    -- Discard controller Editor Changes
-    if addon.controller_locked == false or addon.keys_controller_edited == true then
-        addon:discard_controller_changes()
-    end
-
-    keyui_settings.key_bind_settings_controller.currentboard = layout
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[layout] = addon.default_controller_layouts[layout]
-    addon:SyncControllerSystem()
-    addon:refresh_layouts()
-end
-
-function addon:select_custom_controller_layout(name, layout)
-    if not addon.controller_locked or addon.keys_controller_edited then
-        addon:discard_controller_changes()
-    end
-
-    -- Same bookkeeping as the default-layout selector; RenameLayout follows currentboard.
-    keyui_settings.key_bind_settings_controller.currentboard = name
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[name] = layout
-    addon:SyncControllerSystem()
-    addon:refresh_layouts()
-end

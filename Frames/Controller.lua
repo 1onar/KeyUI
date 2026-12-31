@@ -6,23 +6,6 @@ addon.CONTROLLER_FRAME_WIDTH = 950
 -- Use centralized version detection from VersionCompat.lua
 local USE_ATLAS = addon.VERSION.USE_ATLAS
 
--- Save the position and scale of the controller
-function addon:save_controller_position()
-    if not addon.controller_frame then
-        return
-    end
-
-    local x, y = addon.controller_frame:GetCenter()
-    if not x or not y then
-        return
-    end
-
-    keyui_settings.controller_position = keyui_settings.controller_position or {}
-    keyui_settings.controller_position.x = x
-    keyui_settings.controller_position.y = y
-    keyui_settings.controller_position.scale = addon.controller_frame:GetScale()
-end
-
 function addon:create_controller_frame()
     local controller_frame = CreateFrame("Frame", "keyui_controller_frame", UIParent, "BackdropTemplate")
     addon.controller_frame = controller_frame
@@ -130,7 +113,7 @@ function addon:create_controller_frame()
 
     -- Set OnClick behavior for close button
     controller_frame.close_button:SetScript("OnClick", function(s)
-        addon:discard_controller_changes()
+        addon:DiscardLayoutChanges("controller")
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
@@ -225,7 +208,7 @@ function addon:create_controller_frame()
     end)
 
     -- Closing (discarding edits) and showing are handled by the hooks in
-    -- addon:get_controller_frame and on_frame_hide (Core.lua).
+    -- addon:GetDeviceFrame and on_frame_hide (Core.lua).
 
     -- Create toggle menu button (top-left)
     addon:CreateToggleMenuButton(controller_frame, "show_controller_background")
@@ -397,40 +380,6 @@ function addon:save_controller_layout(layout_name, force)
         addon.controller_selector:SetDefaultText(name)
     end
     return true
-end
-
--- Discards any changes made to the controller layout and resets the Control UI state
-function addon:discard_controller_changes()
-    -- Nothing moved while the device stayed locked and unedited, so the keys on screen
-    -- already match the saved layout. Rebuilding them anyway made every close button run
-    -- a full refresh_layouts right before hiding the frame.
-    local needs_rebuild = addon.controller_locked == false or addon.keys_controller_edited == true
-
-    if addon.keys_controller_edited == true then
-        -- Print message to the player
-        print("KeyUI: Changes discarded.")
-    end
-
-    -- Remove controller locked flag
-    addon.controller_locked = true
-    -- The key still under the pointer gets no OnLeave; stop it taking key input now.
-    addon:ReleaseKeyCapture()
-
-    -- Remove controller edited flag
-    addon.keys_controller_edited = false
-    if addon.controller_frame.edit_frame then
-        addon.controller_frame.edit_frame:Hide()
-    end
-
-    -- With the edit gone the question about it has nothing left to ask.
-    if not addon:GetEditedDevice() then
-        addon:HideEditResumePrompt()
-    end
-    addon:HideLayoutEditDialogs()
-
-    if needs_rebuild then
-        addon:refresh_layouts()
-    end
 end
 
 -- This function updates the controller layout by creating, positioning, and resizing button frames based on the current configuration.
@@ -661,30 +610,4 @@ function addon:create_controller_buttons(index)
     end)
 
     return controller_button
-end
-
-function addon:generate_controller_layout(layout_name)
-    -- Validate layout_name
-    if not layout_name or layout_name == "" then
-        return
-    end
-
-    -- Discard controller Editor Changes
-    if addon.controller_locked == false or addon.keys_controller_edited == true then
-        addon:discard_controller_changes()
-    end
-
-    -- Check whether the layout exists
-    local layout = addon:ResolveLayoutByName(addon.default_controller_layouts,
-        keyui_settings.layout_edited_controller, keyui_settings.layout_current_controller, layout_name)
-    if not layout then
-        print("Error: controller layout " .. layout_name .. " not found.")
-        return
-    end
-
-    -- Update settings
-    wipe(keyui_settings.layout_current_controller)
-    keyui_settings.layout_current_controller[layout_name] = layout
-    addon:SyncControllerSystem()
-    keyui_settings.key_bind_settings_controller.currentboard = layout_name
 end

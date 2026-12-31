@@ -44,6 +44,26 @@ for line in toc:lines() do
 end
 toc:close()
 
+-- `check.sh diff` runs this session on older trees too. Up to 4.7 each device had
+-- functions of its own where there is one with a device argument now.
+local function select_layout(device, name, layout)
+    if addon.SelectLayout then
+        addon:SelectLayout(device, name, layout)
+    elseif layout then
+        addon["select_custom_" .. device .. "_layout"](addon, name, layout)
+    else
+        addon["select_" .. device .. "_layout"](addon, name)
+    end
+end
+
+local function discard_layout_changes(device)
+    if addon.DiscardLayoutChanges then
+        addon:DiscardLayoutChanges(device)
+    else
+        addon["discard_" .. device .. "_changes"](addon)
+    end
+end
+
 local function pick(layouts, preferred)
     if layouts[preferred] then return preferred end
     local names = {}
@@ -975,7 +995,7 @@ end
 -- Saving over another custom layout asks first; saving the layout being edited does not.
 local function one_key_layout() return { { "Q", 6, -6, 60, 60, 50, 50 } } end
 step("39 save over the layout being edited", function()
-    addon:select_custom_keyboard_layout(SAVED_NAMES.keyboard, keyui_settings.layout_edited_keyboard[SAVED_NAMES.keyboard])
+    select_layout("keyboard", SAVED_NAMES.keyboard, keyui_settings.layout_edited_keyboard[SAVED_NAMES.keyboard])
     save_layout_as("keyboard", SAVED_NAMES.keyboard)
     abandon_edit()
 end)
@@ -1029,7 +1049,7 @@ end
 step("39d reopen a layout saved with a shrunken icon", function()
     keyui_settings.layout_edited_keyboard.Shrunk = {
         { "Q", 6, -6, 60, 60, 30, 30 }, { "LEFT", 68, -6, 40, 40, 30, 30 } }
-    addon:select_custom_keyboard_layout("Shrunk", keyui_settings.layout_edited_keyboard.Shrunk)
+    select_layout("keyboard", "Shrunk", keyui_settings.layout_edited_keyboard.Shrunk)
 end)
 do
     local sizes = shown_icon_sizes()
@@ -1107,7 +1127,7 @@ step("40a key style keycap", function()
     keyui_settings.layout_edited_keyboard.Styles = {
         { "Q", 6, -6, 60, 60 }, { "W", 68, -6, 60, 60 }, { "SPACE", 130, -6, 180, 60 },
         { "LEFT", 6, -68, 40, 40, 30, 30 }, { "Z", 68, -68, 60, 60 } }
-    addon:select_custom_keyboard_layout("Styles", keyui_settings.layout_edited_keyboard.Styles)
+    select_layout("keyboard", "Styles", keyui_settings.layout_edited_keyboard.Styles)
 end)
 check_key_style("40a key style keycap", "keycap")
 check_key_opacity("40a key style keycap", 1)
@@ -1127,13 +1147,13 @@ step("40d key opacity", function() addon:SetKeyOpacity(0.5) end)
 check_key_opacity("40d key opacity", 0.5)
 -- A bigger layout brings in keys that were not shown when the opacity was set.
 step("40e key opacity, built-in layout", function()
-    addon:select_custom_keyboard_layout(kb, addon.default_keyboard_layouts[kb])
+    select_layout("keyboard", kb, addon.default_keyboard_layouts[kb])
 end)
 check_key_opacity("40e key opacity, built-in layout", 0.5)
 -- In a fight the opacity follows at once; the style waits, as it swaps the backdrop of
 -- the secure keys, and nothing may raise ADDON_ACTION_BLOCKED.
 step("40f key style and opacity in combat", function()
-    addon:select_custom_keyboard_layout("Styles", keyui_settings.layout_edited_keyboard.Styles)
+    select_layout("keyboard", "Styles", keyui_settings.layout_edited_keyboard.Styles)
     keyui_settings.combat_mode = "stay"
     H.enter_combat()
     addon:SetKeyStyle("keycap")
@@ -1833,7 +1853,7 @@ step("56 the edit discarded elsewhere with the question up", function()
     start_edit("keyboard")
     H.enter_combat()
     H.leave_combat()
-    addon:discard_keyboard_changes()
+    discard_layout_changes("keyboard")
 end)
 no_edit_left("56 the edit discarded elsewhere with the question up")
 
@@ -2000,7 +2020,7 @@ end)
 -- and let go before the entry is picked. It used to read the layer at the pick.
 step("60d menu picked after Shift was let go", function()
     if not addon.open then SlashCmdList["KeyUI"]("") end
-    addon:select_keyboard_layout(kb)   -- the steps above left a small one with no key 1
+    select_layout("keyboard", kb)   -- the steps above left a small one with no key 1
     H.set_modifier("shift", false)
     S.bindings["SHIFT-W"] = "Spell Blink"
     H.fire("UPDATE_BINDINGS")
@@ -2115,7 +2135,7 @@ step("60m controller layout imported and copied", function()
     ok, err = addon:CopyLayout("controller", "Harness Deck", "Harness Deck Copy")
     if not ok then problem("60m copy: " .. tostring(err)) end
     check_controller("60m copied deck")
-    addon:select_custom_controller_layout("Harness Plain", { { "PAD1", 0, 0, 50, 50 } })
+    select_layout("controller", "Harness Plain", { { "PAD1", 0, 0, 50, 50 } })
     check_controller("60m layout without a family")
 end)
 
@@ -2225,7 +2245,7 @@ step("60q saved layout with a gap repaired at login", function()
         problem("60q gap repaired: the profile cannot be exported")
     end
     keyui_settings.layout_edited_keyboard.Gappy = nil
-    addon:select_custom_keyboard_layout(before_name, before_layout)
+    select_layout("keyboard", before_name, before_layout)
 end)
 
 -- The Controls window opened from another device while a layout is being edited: the
@@ -2519,7 +2539,7 @@ step("60y4 controller frame width per family", function()
     local before_name = next(keyui_settings.layout_current_controller)
     local before_layout = keyui_settings.layout_current_controller[before_name]
     for _, case in ipairs({ { "ds5", 920 }, { "xbox", 950 }, { "deck", 920 }, { "ds4", 950 } }) do
-        addon:select_custom_controller_layout("Width " .. case[1], addon.default_controller_layouts[case[1]])
+        select_layout("controller", "Width " .. case[1], addon.default_controller_layouts[case[1]])
         if addon.controller_frame:GetWidth() ~= case[2] then
             problem(("60y4 controller width: %s is %s wide, expected %d"):format(case[1],
                 tostring(addon.controller_frame:GetWidth()), case[2]))
@@ -2529,7 +2549,7 @@ step("60y4 controller frame width per family", function()
     if not (key and key:IsClampedToScreen()) then
         problem("60y4 controller keys can be dragged off the screen")
     end
-    addon:select_custom_controller_layout(before_name, before_layout)
+    select_layout("controller", before_name, before_layout)
 end)
 
 -- The device tiles of the first-start window are back at their size after a hover.

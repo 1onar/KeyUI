@@ -153,7 +153,7 @@ T.case("Key Opacity", function()
         T.check(math.abs(key:GetAlpha() - 0.45) < 1e-9, "a key is at alpha %s", tostring(key:GetAlpha()))
     end
     -- A layout change keeps it.
-    addon:select_keyboard_layout(next(keyui_settings.layout_current_keyboard))
+    addon:SelectLayout("keyboard", next(keyui_settings.layout_current_keyboard))
     H.flush()
     T.check(math.abs(T.key("keyboard", "1"):GetAlpha() - 0.45) < 1e-9, "a new layout is drawn at alpha %s",
         tostring(T.key("keyboard", "1"):GetAlpha()))

@@ -51,23 +51,6 @@ function addon:ApplyKeyStyle(button)
     button.key_style = style
 end
 
--- Function to save the keyboard's position and scale
-function addon:save_keyboard_position()
-    if not addon.keyboard_frame then
-        return
-    end
-
-    local x, y = addon.keyboard_frame:GetCenter()
-    if not x or not y then
-        return
-    end
-
-    keyui_settings.keyboard_position = keyui_settings.keyboard_position or {}
-    keyui_settings.keyboard_position.x = x
-    keyui_settings.keyboard_position.y = y
-    keyui_settings.keyboard_position.scale = addon.keyboard_frame:GetScale()
-end
-
 function addon:create_keyboard_frame()
     local keyboard_frame = CreateFrame("Frame", "keyui_keyboard_frame", UIParent, "BackdropTemplate")
     addon.keyboard_frame = keyboard_frame
@@ -171,7 +154,7 @@ function addon:create_keyboard_frame()
     text:SetTextColor(1, 1, 1) -- Set text color to white
 
     keyboard_frame.close_button:SetScript("OnClick", function(s)
-        addon:discard_keyboard_changes()
+        addon:DiscardLayoutChanges("keyboard")
         if addon.controls_frame then
             addon.controls_frame:Hide()
         end
@@ -263,7 +246,7 @@ function addon:create_keyboard_frame()
     end)
 
     -- Closing (discarding edits) and showing are handled by the hooks in
-    -- addon:get_keyboard_frame and on_frame_hide (Core.lua).
+    -- addon:GetDeviceFrame and on_frame_hide (Core.lua).
 
     -- Create toggle menu button (top-left)
     addon:CreateToggleMenuButton(keyboard_frame, "show_keyboard_background")
@@ -361,40 +344,6 @@ function addon:save_keyboard_layout(layout_name, force)
         addon.keyboard_selector:SetDefaultText(name)
     end
     return true
-end
-
--- Discards any changes made to the keyboard layout and resets the Control UI state
-function addon:discard_keyboard_changes()
-    -- Nothing moved while the device stayed locked and unedited, so the keys on screen
-    -- already match the saved layout. Rebuilding them anyway made every close button run
-    -- a full refresh_layouts right before hiding the frame.
-    local needs_rebuild = addon.keyboard_locked == false or addon.keys_keyboard_edited == true
-
-    if addon.keys_keyboard_edited == true then
-        -- Print message to the player
-        print("KeyUI: Changes discarded.")
-    end
-
-    -- Remove Keyboard locked flag
-    addon.keyboard_locked = true
-    -- The key still under the pointer gets no OnLeave; stop it taking key input now.
-    addon:ReleaseKeyCapture()
-
-    -- Remove Keyboard edited flag
-    addon.keys_keyboard_edited = false
-    if addon.keyboard_frame.edit_frame then
-        addon.keyboard_frame.edit_frame:Hide()
-    end
-
-    -- With the edit gone the question about it has nothing left to ask.
-    if not addon:GetEditedDevice() then
-        addon:HideEditResumePrompt()
-    end
-    addon:HideLayoutEditDialogs()
-
-    if needs_rebuild then
-        addon:refresh_layouts()
-    end
 end
 
 -- Layouts saved before issue #83 was fixed can hold the 30x30 of a movement arrow as the
@@ -681,29 +630,4 @@ function addon:create_keyboard_buttons(index)
     end)
 
     return keyboard_button
-end
-
-function addon:generate_keyboard_layout(layout_name)
-    -- Validate layout_name
-    if not layout_name or layout_name == "" then
-        return
-    end
-
-    -- Discard Keyboard Editor Changes
-    if addon.keyboard_locked == false or addon.keys_keyboard_edited == true then
-        addon:discard_keyboard_changes()
-    end
-
-    -- Check whether the layout exists
-    local layout = addon:ResolveLayoutByName(addon.default_keyboard_layouts,
-        keyui_settings.layout_edited_keyboard, keyui_settings.layout_current_keyboard, layout_name)
-    if not layout then
-        print("Error: Layout " .. layout_name .. " not found.")
-        return
-    end
-
-    -- Update settings
-    wipe(keyui_settings.layout_current_keyboard)
-    keyui_settings.layout_current_keyboard[layout_name] = layout
-    keyui_settings.key_bind_settings_keyboard.currentboard = layout_name
 end
