@@ -247,6 +247,59 @@ T.case("the size slider and its arrows", function()
     T.check(frame:GetScale() == 1, "after the fight the slider gives %s", tostring(frame:GetScale()))
 end)
 
+-- The two looks of a tab: lit (its active textures) or resting. Blizzard's tab templates
+-- are only a name to the stand-in, so this looks at the tabs KeyUI builds itself, on the
+-- clients where it does.
+T.case("the tabs light up", function()
+    local function lit(button)
+        local active = button.LeftActive:IsShown() and button.MiddleActive:IsShown() and button.RightActive:IsShown()
+        local resting = button.Left:IsShown() and button.Middle:IsShown() and button.Right:IsShown()
+        T.check(active ~= resting, "a tab shows both of its looks, or neither")
+        return active
+    end
+    local keyboard, pad = addon.keyboard_frame, addon.controller_frame
+    if not keyboard.close_button.LeftActive then return end
+    if addon.controls_frame and addon.controls_frame:IsShown() then addon.controls_frame:Hide() end
+
+    for _, frame in ipairs({ keyboard, pad }) do
+        for _, field in ipairs({ "close_button", "controls_button", "options_button" }) do
+            local tab = frame[field]
+            T.check(not lit(tab), "%s is lit with the pointer away", field)
+            H.run_script(tab, "OnEnter")
+            T.check(lit(tab), "%s is not lit under the pointer", field)
+            H.run_script(tab, "OnLeave")
+            T.check(not lit(tab), "%s stays lit after the pointer left", field)
+        end
+    end
+
+    -- Controls stays lit while the window is open, on the other device frames too.
+    H.run_script(keyboard.controls_button, "OnEnter")
+    keyboard.controls_button:Click()
+    H.run_script(keyboard.controls_button, "OnLeave")
+    controls = addon.controls_frame
+    T.check(controls:IsShown() and lit(keyboard.controls_button) and lit(pad.controls_button),
+        "Controls open: lit on the keyboard %s, on the controller %s", tostring(lit(keyboard.controls_button)),
+        tostring(lit(pad.controls_button)))
+    T.check(not lit(keyboard.options_button) and not lit(pad.close_button), "another tab is lit with Controls open")
+
+    -- In the window, the tab of the device it is on.
+    local function window_tabs()
+        return (lit(controls.keyboard_button) and "keyboard " or "") .. (lit(controls.mouse_button) and "mouse " or "")
+            .. (lit(controls.controller_button) and "controller " or "")
+    end
+    T.check(window_tabs() == "keyboard ", "opened from the keyboard, lit in the window: %s", window_tabs())
+    controls.controller_button:Click()
+    T.check(window_tabs() == "controller ", "after a click on Controller, lit in the window: %s", window_tabs())
+    controls.mouse_button:Click()
+    T.check(window_tabs() == "mouse ", "after a click on Mouse, lit in the window: %s", window_tabs())
+
+    keyboard.controls_button:Click()
+    H.run_script(keyboard.controls_button, "OnLeave")
+    T.check(not controls:IsShown() and not lit(keyboard.controls_button) and not lit(pad.controls_button),
+        "Controls closed: lit on the keyboard %s, on the controller %s", tostring(lit(keyboard.controls_button)),
+        tostring(lit(pad.controls_button)))
+end)
+
 T.case("the tabs", function()
     open_controls("keyboard")
     addon.mouse_image:SetScale(0.8)

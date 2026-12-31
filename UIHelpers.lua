@@ -439,6 +439,108 @@ function addon:CreateTopTabButton(parent)
 end
 
 -- Creates close buttons using redbutton2x atlas (used by Controls frame)
+-- Whether a tab button has the six textures of its two looks (Blizzard's tab templates
+-- on Retail and Forever, addon:CreateTabButton and addon:CreateTopTabButton elsewhere).
+local function has_tab_textures(button)
+    return button
+        and button.LeftActive and button.MiddleActive and button.RightActive
+        and button.Left and button.Middle and button.Right
+end
+
+-- Gives a tab button the look of the selected tab (`active`) or of a resting one.
+function addon:SetTabButtonActive(button, active)
+    if not has_tab_textures(button) then
+        return
+    end
+
+    button.LeftActive:SetShown(active)
+    button.MiddleActive:SetShown(active)
+    button.RightActive:SetShown(active)
+    button.Left:SetShown(not active)
+    button.Middle:SetShown(not active)
+    button.Right:SetShown(not active)
+    if active then
+        -- The template's mouseover glow does not go with the lit tab.
+        if button.LeftHighlight then
+            button.LeftHighlight:Hide()
+        end
+        if button.MiddleHighlight then
+            button.MiddleHighlight:Hide()
+        end
+        if button.RightHighlight then
+            button.RightHighlight:Hide()
+        end
+    end
+end
+
+-- The tabs on top of the keyboard and the controller frame: Close, Controls and Options,
+-- from the right. They light up under the pointer; Controls stays lit while the Controls
+-- window is open.
+function addon:CreateDeviceTopTabs(frame, device)
+    -- Reuse the named font on a rebuild so the font registry, keyed by object, keeps one
+    -- entry for it however CreateFont treats a taken name.
+    local font_name = device .. "_tab_custom_font"
+    local custom_font = _G[font_name] or CreateFont(font_name)
+    custom_font:SetFont(addon:GetFont(), addon:GetFontSize(0.75), "OUTLINE")
+    addon:RegisterFontString(custom_font, 0.75, false, "OUTLINE")
+
+    local level = frame:GetFrameLevel()
+
+    local function create_tab(label, anchor, anchor_point, x, on_click)
+        local button
+        if USE_ATLAS then
+            button = CreateFrame("Button", nil, frame, "PanelTopTabButtonTemplate")
+        else
+            button = addon:CreateTopTabButton(frame)
+        end
+        button:SetPoint("BOTTOMRIGHT", anchor, anchor_point, x, 0)
+        button:SetFrameLevel(level - 1)
+
+        button:SetText(label)
+        button:SetNormalFontObject(custom_font)
+        button:SetHighlightFontObject(custom_font)
+        button:SetDisabledFontObject(custom_font)
+
+        local text = button:GetFontString()
+        text:ClearAllPoints()
+        text:SetPoint("BOTTOM", button, "BOTTOM", 0, 4)
+        text:SetTextColor(1, 1, 1) -- Set text color to white
+
+        button:SetScript("OnClick", on_click)
+
+        addon:SetTabButtonActive(button, false)
+        button:SetScript("OnEnter", function()
+            addon:SetTabButtonActive(button, true)
+        end)
+        button:SetScript("OnLeave", function()
+            addon:SetTabButtonActive(button, false)
+        end)
+        return button
+    end
+
+    frame.close_button = create_tab("Close", frame, "TOPRIGHT", -8, function()
+        addon:DiscardLayoutChanges(device)
+        if addon.controls_frame then
+            addon.controls_frame:Hide()
+        end
+        addon:SafeHideFrame(frame)
+    end)
+
+    frame.controls_button = create_tab("Controls", frame.close_button, "BOTTOMLEFT", -4, function()
+        addon:ToggleControlsFrame(frame, device)
+    end)
+    frame.controls_button:SetScript("OnLeave", function()
+        if addon.controls_frame and addon.controls_frame:IsVisible() then
+            return
+        end
+        addon:SetTabButtonActive(frame.controls_button, false)
+    end)
+
+    frame.options_button = create_tab("Options", frame.controls_button, "BOTTOMLEFT", -4, function()
+        addon:OpenSettings()
+    end)
+end
+
 function addon:CreateCloseButton(parent)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(24, 24)

@@ -27,12 +27,6 @@ local function SetUtilityButtonClick(button, handler)
     button:SetScript("OnClick", handler)
 end
 
-local function has_tab_textures(button)
-    return button
-        and button.LeftActive and button.MiddleActive and button.RightActive
-        and button.Left and button.Middle and button.Right
-end
-
 function addon:create_controls()
     local controls_frame = CreateFrame("Frame", "keyui_keyboard_control_frame", UIParent, "BackdropTemplate")
     addon.controls_frame = controls_frame
@@ -818,14 +812,7 @@ function addon:create_controls()
             if frame and frame.controls_button then
                 local alpha = (frame._buttons_faded) and 0.15 or 0.5
                 frame.controls_button:SetAlpha(alpha)
-                if has_tab_textures(frame.controls_button) then
-                    frame.controls_button.LeftActive:Hide()
-                    frame.controls_button.MiddleActive:Hide()
-                    frame.controls_button.RightActive:Hide()
-                    frame.controls_button.Left:Show()
-                    frame.controls_button.Middle:Show()
-                    frame.controls_button.Right:Show()
-                end
+                addon:SetTabButtonActive(frame.controls_button, false)
             end
         end
     end)
@@ -1338,38 +1325,6 @@ function addon:ShowEditResumePrompt(devices)
     prompt:Show()
 end
 
--- Helper function to toggle visibility of tab button textures
-function addon:toggle_control_tab_button(button, showInactive)
-    if not has_tab_textures(button) then
-        return
-    end
-
-    if showInactive then
-        button.LeftActive:Hide()
-        button.MiddleActive:Hide()
-        button.RightActive:Hide()
-        button.Left:Show()
-        button.Middle:Show()
-        button.Right:Show()
-    else
-        button.LeftActive:Show()
-        button.MiddleActive:Show()
-        button.RightActive:Show()
-        button.Left:Hide()
-        button.Middle:Hide()
-        button.Right:Hide()
-        if button.LeftHighlight then
-            button.LeftHighlight:Hide()
-        end
-        if button.MiddleHighlight then
-            button.MiddleHighlight:Hide()
-        end
-        if button.RightHighlight then
-            button.RightHighlight:Hide()
-        end
-    end
-end
-
 -- Helper function to toggle highlight of controls tab buttons, excluding the caller
 function addon:show_controls_button_highlight(excluded_frame)
     local frames = {addon.keyboard_frame, addon.mouse_image, addon.controller_frame}
@@ -1379,14 +1334,7 @@ function addon:show_controls_button_highlight(excluded_frame)
             if not frame._buttons_faded then
                 frame.controls_button:SetAlpha(1)
             end
-            if has_tab_textures(frame.controls_button) then
-                frame.controls_button.LeftActive:Show()
-                frame.controls_button.MiddleActive:Show()
-                frame.controls_button.RightActive:Show()
-                frame.controls_button.Left:Hide()
-                frame.controls_button.Middle:Hide()
-                frame.controls_button.Right:Hide()
-            end
+            addon:SetTabButtonActive(frame.controls_button, true)
         end
     end
 end
@@ -1399,14 +1347,7 @@ function addon:fade_controls_button_highlight(excluded_frame)
         if frame and frame.controls_button and frame ~= excluded_frame then
             local alpha = frame._buttons_faded and 0.15 or 0.5
             frame.controls_button:SetAlpha(alpha)
-            if has_tab_textures(frame.controls_button) then
-                frame.controls_button.LeftActive:Hide()
-                frame.controls_button.MiddleActive:Hide()
-                frame.controls_button.RightActive:Hide()
-                frame.controls_button.Left:Show()
-                frame.controls_button.Middle:Show()
-                frame.controls_button.Right:Show()
-            end
+            addon:SetTabButtonActive(frame.controls_button, false)
         end
     end
 end
@@ -1438,18 +1379,9 @@ end
 -- Function to update the textures based on the active control tab
 function addon:update_tab_textures()
     if addon.controls_frame then
-        -- Reset all buttons to inactive
-        addon:toggle_control_tab_button(addon.controls_frame.keyboard_button, true)
-        addon:toggle_control_tab_button(addon.controls_frame.mouse_button, true)
-        addon:toggle_control_tab_button(addon.controls_frame.controller_button, true)
-
-        -- Show active textures for the current tab
-        if addon.active_control_tab == "keyboard" then
-            addon:toggle_control_tab_button(addon.controls_frame.keyboard_button, false)
-        elseif addon.active_control_tab == "mouse" then
-            addon:toggle_control_tab_button(addon.controls_frame.mouse_button, false)
-        elseif addon.active_control_tab == "controller" then
-            addon:toggle_control_tab_button(addon.controls_frame.controller_button, false)
+        -- Only the tab of the device the window is on is lit
+        for _, device in ipairs(addon.DEVICE_ORDER) do
+            addon:SetTabButtonActive(addon.controls_frame[device .. "_button"], addon.active_control_tab == device)
         end
 
         -- Function to handle layout selection based on the active control tab
