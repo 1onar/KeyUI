@@ -196,28 +196,30 @@ T.case("edit mode moves and removes keys", function()
     end
 end)
 
--- Two things the keyboard keys have always done differently from the mouse and controller
--- keys; addon:CreateKeyButton keeps both (KEY_PARTS in Frames/ActionButton.lua). They are
--- pinned here so that building all keys in one place cannot change either by accident.
--- When one is made the same on all devices on purpose, this case changes with it.
-T.case("what the keyboard keys do differently under the pointer", function()
-    -- While a key is dragged, another key the pointer enters takes key input on the
-    -- keyboard only.
+-- Two things the keyboard keys used to do differently from the mouse and controller keys,
+-- the same on all three since 4.8.0-beta2.
+T.case("the keys of all devices do the same under the pointer", function()
+    -- A key the pointer enters in edit mode takes key input, also while a key is being
+    -- dragged, and the dragged key can be named right after the drop.
     for _, device in ipairs({ "keyboard", "mouse", "controller" }) do
         edit(device)
         local dragged, entered = addon["keys_" .. device][1], addon["keys_" .. device][2]
         H.run_script(dragged, "OnMouseDown", "LeftButton")
         H.run_script(entered, "OnEnter")
-        T.check(addon.is_moving == true and entered:IsKeyboardEnabled() == (device == "keyboard"),
+        T.check(addon.is_moving == true and entered:IsKeyboardEnabled(),
             "%s: a key entered during a drag takes key input: %s", device, tostring(entered:IsKeyboardEnabled()))
         H.run_script(entered, "OnLeave")
+        H.run_script(dragged, "OnEnter")
         H.run_script(dragged, "OnMouseUp", "LeftButton")
+        T.check(dragged:IsKeyboardEnabled(), "%s: the dropped key takes no key input", device)
+        H.run_script(dragged, "OnKeyDown", "F7")
+        T.check(dragged.raw_key == "F7", "%s: a key press after the drop names the key %s", device, tostring(dragged.raw_key))
+        H.run_script(dragged, "OnLeave")
         cancel_edit()
     end
 
-    -- A key bound to an empty slot of another bar than the main one: the keyboard key
-    -- makes the action button of that slot look pushed, the others only do so for a
-    -- slot that holds something.
+    -- A key bound to an empty slot of another bar than the main one makes the action
+    -- button of that slot look pushed, as one on an empty slot of the main bar does.
     local before = { S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP }
     local empty = "MULTIACTIONBAR1BUTTON1"
     S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP = empty, empty, empty
@@ -227,9 +229,20 @@ T.case("what the keyboard keys do differently under the pointer", function()
         local key = T.key(device, raw)
         if T.check(key and key.slot ~= nil and key.active_slot == nil, "%s: %s is not on an empty slot", device, raw) then
             H.run_script(key, "OnEnter")
-            T.check((addon.current_pushed_button ~= nil) == (device == "keyboard"),
-                "%s: the action button of an empty slot looks pushed: %s", device, tostring(addon.current_pushed_button ~= nil))
+            local pushed = addon.current_pushed_button
+            T.check(pushed ~= nil and pushed:IsShown(), "%s: the action button of an empty slot does not look pushed", device)
             H.run_script(key, "OnLeave")
+            T.check(addon.current_pushed_button == nil and not (pushed and pushed:IsShown()),
+                "%s: the action button stays pushed after the pointer left", device)
+
+            -- Naming the key in edit mode takes the pushed look off at once.
+            edit(device)
+            H.run_script(key, "OnEnter")
+            pushed = addon.current_pushed_button
+            H.run_script(key, "OnKeyDown", "F8")
+            T.check(pushed ~= nil and not pushed:IsShown(), "%s: the action button stays pushed while the key is named", device)
+            H.run_script(key, "OnLeave")
+            cancel_edit()
         end
     end
     S.bindings["1"], S.bindings.BUTTON3, S.bindings.PADDUP = before[1], before[2], before[3]

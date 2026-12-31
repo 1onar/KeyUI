@@ -980,13 +980,6 @@ end
 --   label_height, label_y     the binding name at the bottom of the key
 --   icon_y, icon_inset        icon and highlight: raised by, cropped by on each side
 --   highlight_size            side of the highlight where the layout does not set it
---   hover_slot                the field of the key whose action bar button looks pushed
---                             while the pointer is on the key: slot is what the binding
---                             names, active_slot is not set for an empty slot of a
---                             side bar or of a bar addon
---   capture_while_dragging    a key the pointer enters in edit mode takes key input even
---                             while another key is being dragged
--- The last two are differences the devices have always had, kept as they were.
 local KEY_PARTS = {
     keyboard = {
         keycap = true,
@@ -999,8 +992,6 @@ local KEY_PARTS = {
         end,
         label_height = 30, label_y = 12,
         icon_y = 4, icon_inset = 0.075,
-        hover_slot = "slot",
-        capture_while_dragging = true,
     },
     mouse = {
         place_short_key = function(button)
@@ -1012,7 +1003,6 @@ local KEY_PARTS = {
         end,
         label_height = 25, label_y = 6,
         icon_y = 0, icon_inset = 0.05, highlight_size = 44,
-        hover_slot = "active_slot",
     },
     controller = {
         place_short_key = function(button)
@@ -1020,7 +1010,6 @@ local KEY_PARTS = {
         end,
         label_height = 25, label_y = 6,
         icon_y = 0, icon_inset = 0.05, highlight_size = 44,
-        hover_slot = "active_slot",
     },
 }
 
@@ -1135,10 +1124,14 @@ function addon:CreateKeyButton(device, index)
         -- handlers, a keypress over a locked key renamed it and was swallowed. Without
         -- the switch-on a key took input only until it was first left, so renaming by
         -- keypress failed on any key hovered before.
-        addon:SetKeyCaptureEnabled(button, addon[info.locked] == false
-            and (parts.capture_while_dragging or not addon.is_moving))
+        -- Also while a key is being dragged: mouse and controller keys used to refuse
+        -- then, and a key the pointer came back to during the drag stayed deaf after the
+        -- drop until it was left and entered again.
+        addon:SetKeyCaptureEnabled(button, addon[info.locked] == false)
 
-        addon:show_pushed_texture(self[parts.hover_slot])
+        -- The slot the binding names, holding an action or not (active_slot is only set
+        -- for one that does): an empty slot is the one to find on the bars.
+        addon:show_pushed_texture(self.slot)
     end)
 
     button:SetScript("OnLeave", function()

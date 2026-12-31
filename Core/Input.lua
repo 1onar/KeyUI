@@ -6,11 +6,11 @@ local _, addon = ...
 local internal = addon.internal
 
 -- Shows the pushed texture on the mapped action bar button when hovering a KeyUI button
-function addon:show_pushed_texture(active_slot)
+function addon:show_pushed_texture(slot)
     if not keyui_settings.show_pushed_texture then return end
-    if not active_slot then return end
+    if not slot then return end
 
-    local mapped_button = addon.button_texture_mapping[tostring(active_slot)]
+    local mapped_button = addon.button_texture_mapping[tostring(slot)]
     if mapped_button then
         local normal_texture = mapped_button:GetNormalTexture()
         if normal_texture and normal_texture:IsVisible() then
@@ -354,8 +354,8 @@ function addon:handle_key_down(frame, key)
     key = binding_key_name(key)
     frame.raw_key = held_modifier_prefix(key) .. key
 
-    -- Hide pushed texture
-    local adjustedSlot = frame.active_slot
+    -- Hide pushed texture (of the slot the hover lit: addon:CreateKeyButton, OnEnter)
+    local adjustedSlot = frame.slot
     local mappedButton = addon.button_texture_mapping[tostring(adjustedSlot)]
     if mappedButton then
         local pushedTexture = mappedButton:GetPushedTexture()
