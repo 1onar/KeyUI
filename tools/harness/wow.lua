@@ -475,7 +475,15 @@ function Widget:SetMovable() end
 function Widget:SetClampedToScreen(clamped) self._clamped = clamped and true or false end
 function Widget:IsClampedToScreen() return self._clamped == true end
 function Widget:StartMoving() if blocked(self, "StartMoving") then return end self._moving = true end
-function Widget:StopMovingOrSizing() if blocked(self, "StopMovingOrSizing") then return end self._moving = false end
+-- The client leaves a frame that was moving anchored to the screen, whether the pointer
+-- moved or not (warcraft.wiki.gg/wiki/API_Frame_StartMoving).
+function Widget:StopMovingOrSizing()
+    if blocked(self, "StopMovingOrSizing") then return end
+    if self._moving then
+        H.move(self, 0, 0)
+    end
+    self._moving = false
+end
 function Widget:SetPropagateKeyboardInput() end
 function Widget:SetHitRectInsets() end
 function Widget:SetClipsChildren() end

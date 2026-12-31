@@ -410,8 +410,10 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         -- off once lockdown has begun. Switch every key off while that is still allowed
         -- (addon.in_combat is already set, so the hovered key is not spared).
         addon:ReleaseKeyCapture()
-        -- Nor can a drag be ended once lockdown has begun.
+        -- Nor can a drag be ended once lockdown has begun, or a dragged key be put back
+        -- on its device frame.
         addon:StopAllFrameDrags()
+        addon:AnchorDraggedKey()
         local combat_mode = addon:GetCombatMode()
         if addon.suspension then
             -- Hidden already and not back yet (the delay after the last fight): this

@@ -114,6 +114,72 @@ for _, device in ipairs(DEVICES) do
     end
 end
 
+-- A key that was dragged, or only clicked, in edit mode still belongs to its frame: it
+-- moves with the frame afterwards, and the layout that is saved does not depend on where
+-- the frame is.
+for _, device in ipairs(DEVICES) do
+    T.case(device .. ": a dragged key stays with its frame", function()
+        local frame = addon[FRAMES[device]]
+        local capture = addon[addon.DEVICES[device].capture_layout]
+        addon:SelectLayout(device, sorted_names(addon["default_" .. device .. "_layouts"])[1])
+        H.flush()
+        frame:SetScale(1.25)
+        begin_edit(device)
+        local keys = addon["keys_" .. device]
+        local index = math.floor(#keys / 2)
+        local dragged, clicked, untouched = keys[index], keys[index + 1], keys[index - 1]
+        local _, anchor = dragged:GetPoint(1)
+        local start = H.rect(dragged)
+        if not T.check(drag(dragged, 50, -25) and H.rect(dragged) == start + 50, "the key is not dragged") then return end
+        drag(clicked, 0, 0)
+        T.check(select(2, dragged:GetPoint(1)) == anchor and select(2, clicked:GetPoint(1)) == anchor,
+            "after the drop the key hangs on %s", tostring(select(2, dragged:GetPoint(1)) == UIParent and "the screen" or "another frame"))
+        -- A second drag starts from where the first one ended.
+        T.check(drag(dragged, -10, 5) and math.abs(H.rect(dragged) - (start + 40)) < 0.01, "a second drag puts the key at %s",
+            tostring(H.rect(dragged)))
+
+        local rows = addon:SerializeTable(capture(addon))
+        local function corners()
+            local at = {}
+            for i, key in ipairs({ dragged, clicked, untouched }) do
+                local left, _, _, top = H.rect(key)
+                at[i] = { left, top }
+            end
+            return at
+        end
+        local before = corners()
+        if not T.check(drag(frame, 80, 60), "the frame is not dragged") then return end
+        local after = corners()
+        for i, what in ipairs({ "the dragged key", "the clicked key", "a key that was not touched" }) do
+            T.check(math.abs(after[i][1] - before[i][1] - 80) < 0.01 and math.abs(after[i][2] - before[i][2] - 60) < 0.01,
+                "the frame moved by 80, 60, %s by %s, %s", what, after[i][1] - before[i][1], after[i][2] - before[i][2])
+        end
+        T.check(addon:SerializeTable(capture(addon)) == rows, "the layout to save changed with the place of the frame")
+
+        -- The fight begins while a key is held: the drag ends there, and so does the key's time off its frame.
+        local combat_mode = keyui_settings.combat_mode
+        keyui_settings.combat_mode = "stay"
+        H.run_script(dragged, "OnMouseDown", "LeftButton")
+        H.move(dragged, 20, 0)
+        H.enter_combat()
+        T.check(select(2, dragged:GetPoint(1)) == anchor and math.abs(H.rect(dragged) - (after[1][1] + 20)) < 0.01,
+            "a drag the fight ended leaves the key on %s at %s", tostring(select(2, dragged:GetPoint(1)) == anchor and "its frame" or "the screen"),
+            tostring(H.rect(dragged)))
+        H.run_script(dragged, "OnMouseUp", "LeftButton")
+        H.leave_combat()
+        keyui_settings.combat_mode = combat_mode
+        if addon.edit_resume_prompt and addon.edit_resume_prompt:IsShown() then
+            addon:HideEditResumePrompt()
+        end
+
+        drag(frame, -80, -60)
+        addon.edit_layout_dialog.cancel_button:Click()
+        frame:SetScale(1)
+        addon:SelectLayout(device, sorted_names(addon["default_" .. device .. "_layouts"])[1])
+        H.flush()
+    end)
+end
+
 -- A keyboard layout whose top row was removed starts at the top again: the saved rows are
 -- shifted so that the highest key sits at the usual padding, and keep their distances.
 T.case("keyboard: a layout without its top row is moved up", function()

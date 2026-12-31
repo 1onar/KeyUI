@@ -389,6 +389,42 @@ function addon:handle_mouse_wheel(frame, delta)
     addon:refresh_keys()
 end
 
+-- The key being dragged, with the anchor and the top left corner it had before the drag.
+local drag_origin
+
+local function remember_drag_origin(key)
+    drag_origin = nil
+    local point, relative, relative_point, x, y = key:GetPoint(1)
+    local left, top = key:GetLeft(), key:GetTop()
+    if point and relative and left and top then
+        drag_origin = {
+            key = key, point = point, relative = relative, relative_point = relative_point,
+            x = x or 0, y = y or 0, left = left, top = top,
+        }
+    end
+end
+
+-- Hangs the key that was dragged back on the anchor it had, shifted by as far as it was
+-- dragged. StartMoving takes a frame off its anchor, and StopMovingOrSizing leaves it
+-- anchored to the screen (warcraft.wiki.gg/wiki/API_Frame_StartMoving): without this a
+-- dropped key stayed where it was on the screen when its device frame was moved or scaled
+-- afterwards. Call it once the drag has been stopped.
+function addon:AnchorDraggedKey()
+    local origin = drag_origin
+    drag_origin = nil
+    if not origin then
+        return
+    end
+    local key = origin.key
+    local left, top = key:GetLeft(), key:GetTop()
+    if not left or not top then
+        return
+    end
+    key:ClearAllPoints()
+    key:SetPoint(origin.point, origin.relative, origin.relative_point,
+        origin.x + (left - origin.left), origin.y + (top - origin.top))
+end
+
 -- Edit mode on a key: drag it, or Shift+click to remove it. The callers only get here
 -- while their device is unlocked for editing. The key is a secure button, so neither
 -- works in combat lockdown.
@@ -404,6 +440,7 @@ function addon:handle_drag_or_size(frame, button)
     if button == "LeftButton" and IsShiftKeyDown() then
         frame:Hide()
     elseif button == "LeftButton" then
+        remember_drag_origin(frame)
         addon:StartFrameDrag(frame)
         addon.is_moving = true -- Add a flag to indicate the frame is being moved
     end
@@ -413,6 +450,7 @@ function addon:handle_release(frame, button)
     if button == "LeftButton" and addon.is_moving then
         -- Nothing left to stop when combat began during the drag (StopAllFrameDrags).
         addon:StopFrameDrag(frame)
+        addon:AnchorDraggedKey()
         addon.is_moving = false -- Reset the flag when the movement is stopped
     end
 end
